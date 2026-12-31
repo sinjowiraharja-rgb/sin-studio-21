@@ -1,22 +1,27 @@
-# Sin Studio 21 · Tahap A1
+# Sin Studio 21
 
-Jalankan `Mulai.cmd` di Windows, lalu buka `http://127.0.0.1:8791/`. Biarkan jendela server tetap terbuka selama bekerja. Gunakan tombol **Buka karya** di kantor atau **Hari ini** untuk melihat IT-001. Dari kantor, memilih Nara juga membuka kartu tersebut.
+Studio produksi konten lokal dengan dashboard, render kartu video, QC, kalender rencana, pencatatan metrik manual, dan Agent Office 3D.
 
-Data berada di `Data/studio.sqlite` dalam folder ini. Saat pertama kali dijalankan, aplikasi membuat contoh IT-001. Permintaan revisi, naskah versi baru dan persetujuan dicatat di database. Tombol Demo pada kantor hanya mengubah tampilan sementara.
+## Menjalankan di Windows
 
-Tahap A1 ini menghubungkan satu contoh karya dan dua tampilan. Render video, Radar harian, kalender produksi dan koneksi layanan AI termasuk pekerjaan berikutnya. Memilih **Setujui naskah** hanya mencatat keputusan atas versi tersebut. Tidak ada unggahan atau panggilan API eksternal.
+1. Jalankan `Mulai Kantor Virtual.cmd` untuk membuka Agent Office di `http://127.0.0.1:4400/`.
+2. Jalankan `Mulai.cmd` dan buka `http://127.0.0.1:8791/` untuk kantor tropis dan `http://127.0.0.1:8791/dashboard` untuk dashboard produksi.
+3. Biarkan kedua jendela berjalan. Buka karakter editorial di Agent Office untuk menemukan tautan ke IT-001.
 
-Untuk mengulang uji backend gunakan `python test_a1.py`. Uji menggunakan database sementara dan tidak mengubah `Data/studio.sqlite`.
+Python diperlukan untuk studio dan Node.js untuk Agent Office. Render memerlukan Pillow serta FFmpeg yang tersedia di PATH atau paket `imageio-ffmpeg`.
 
-## Agent Office
+## Alur produksi
 
-Sumber [iskandarputra/agents_office](https://github.com/iskandarputra/agents_office) versi 1.20.0 ada di `agents_office_app`. Jalankan `Mulai Kantor Virtual.cmd` untuk membukanya. Aplikasi tersebut menggunakan Node.js dan menampilkan sesi agen coding yang aktif. Koneksi Codex dasar sudah dipasang pada konfigurasi Codex lokal. Sesi yang telah berjalan sebelum koneksi perlu dimulai ulang agar muncul. Codex mungkin meminta Anda memercayai hook `office-hook.mjs` melalui perintah `/hooks` pada sesi baru.
+Tinjau naskah IT-001, minta revisi bila perlu, lalu setujui versi yang benar. Dashboard menyediakan render enam adegan, QC per adegan, persetujuan paket, jadwal rencana, dan pencatatan metrik. Paket tersimpan di `Data/Siap unggah`. Jadwal bersifat lokal dan tidak mengunggah konten otomatis. Data utama berada di `Data/studio.sqlite`.
 
-Agent Office berjalan sendiri pada `http://127.0.0.1:4400/`. Tautan **Kantor agen nyata** tersedia pada halaman Hari ini. Data sesi Agent Office belum menjadi data karya editorial IT-001. Kantor tropis bawaan Sin Studio 21 tetap menjadi contoh alur editorial sampai integrasi kedua jenis data dirancang.
+## Kantor 3D
 
-Sin Studio 21 kini mengirim event ringkas melalui antarmuka resmi Agent Office saat server dimulai dan ketika IT-001 berubah. Enam nama peran editorial muncul sebagai sumber `sin-studio-21`. Nara meminta perhatian saat naskah perlu ditinjau, lalu permintaan itu dibersihkan sesudah revisi atau persetujuan. Event ini berisi kode karya dan versi, tanpa isi naskah. Agent Office juga dapat menampilkan sesi Codex asli melalui hook yang sudah terpasang. **Karakter editorial merupakan cerminan tugas aplikasi, bukan enam akun AI yang berjalan otomatis.**
+Agent Office menerima status ringkas dari studio melalui API lokal. Nara menunjukkan permintaan tindakan untuk naskah dan render, Bima untuk QC, dan Citra untuk jadwal paket yang belum dicatat. Saat render berjalan, Nara mendapat event aktivitas. Status dikirim ketika tindakan berubah dan diperbarui berkala. Isi naskah tidak dikirim ke kantor.
 
-Untuk melihat keduanya, jalankan `Mulai Kantor Virtual.cmd` terlebih dahulu dan `Mulai.cmd` sesudahnya. Bila Agent Office dimulai belakangan, status akan dikirim ulang dalam beberapa menit atau saat pekerjaan berikutnya berubah.
+Karakter editorial mencerminkan alur kerja lokal. Koneksi akun AI dan eksekusi otomatis tiap peran belum tersedia. Kantor tropis di halaman utama juga memiliki simulasi interaktif tersendiri. Agent Office dapat menampilkan sesi coding yang terhubung melalui hook masing-masing.
 
-Di Agent Office, pilih **Nara** lalu klik **Buka IT-001 di Sin Studio 21**. Tautan membuka halaman Hari ini pada server lokal. Keputusan revisi dan persetujuan dilakukan di halaman Sin Studio 21. Perubahan pada salinan lokal Agent Office terdapat di `site/index.html` dan `site/js/main.js`. Pembaruan dari repositori asal dapat menimpa dua perubahan itu, jadi periksa kembali tautannya setelah memperbarui Agent Office.
+Sumber Agent Office adalah [iskandarputra/agents_office](https://github.com/iskandarputra/agents_office), versi 1.20.0. Perubahan tautan studio berada di `agents_office_app/site/index.html` dan `site/js/main.js`. Pembaruan upstream dapat menimpa perubahan tersebut.
 
+## Pengujian
+
+Jalankan `python test_a1.py`. Pengujian menggunakan database sementara. Uji transisi status Agent Office dijalankan bila Node.js tersedia.
