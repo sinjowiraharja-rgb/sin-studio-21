@@ -29,6 +29,8 @@ def initialize():
   CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL REFERENCES work(id),version INTEGER NOT NULL,decision TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE TABLE IF NOT EXISTS requests(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,kind TEXT NOT NULL,version INTEGER NOT NULL,detail TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);""")
+  c.execute("CREATE TABLE IF NOT EXISTS scene_checks(work_id INTEGER NOT NULL,version INTEGER NOT NULL,scene_key TEXT NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(work_id,version,scene_key))")
+  c.execute("CREATE TABLE IF NOT EXISTS schedules(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,version INTEGER NOT NULL,channel TEXT NOT NULL,planned TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'rencana',UNIQUE(work_id,version,channel,planned))")
   if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
    c.execute("INSERT INTO work VALUES(1,'IT-001','Ukuran CSV sama, kok ZIP-nya beda jauh?',1,1,'review')")
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,1,?,?)',(SCRIPT,PROOF))
@@ -39,6 +41,9 @@ def get_state():
   w.update(dict(ver));w['media']=f'/media/IT-001-v{w["current_version"]}.mp4' if media_path(w['current_version']).is_file() else ''
   pkg=DATA/'Siap unggah'/f'IT-001-v{w["current_version"]}';w['package']=str(pkg.relative_to(DATA)) if pkg.is_dir() else ''
   w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
+  scene_lines=['Pembuka: dua tabel ini sama besar.','Data latihan: sepuluh ribu baris berulang.','A acak dan B terurut.','Pengaturan kompresi sama.','Hasil ukuran ZIP dibandingkan.','Kesimpulan dibatasi pada data uji.']
+  w['scenes']=[dict(scene_key=f'S{i+1}',text=t,**(dict(c.execute('SELECT status,note FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone()) if c.execute('SELECT 1 FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone() else {'status':'pending','note':''})) for i,t in enumerate(scene_lines)]
+  w['schedules']=[dict(x) for x in c.execute('SELECT channel,planned,state FROM schedules WHERE work_id=1 ORDER BY planned')]
   return w
 def media_path(version=1):
  return DATA/'media'/f'IT-001-v{version}.mp4'
@@ -93,9 +98,19 @@ def act(d):
    out=render_work(dict(w,script=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']))
    c.execute("UPDATE work SET stage='rendered',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'render',?,?)",(w['current_version'],str(out.name)))
+   for i in range(1,7):c.execute("INSERT OR REPLACE INTO scene_checks(work_id,version,scene_key,status,note) VALUES(1,?,?,'pending','')",(w['current_version'],f'S{i}'))
+  elif op=='qc_scene':
+   if w['stage'] not in ('rendered','ready'):raise Conflict('QC adegan tersedia setelah render.')
+   key=str(d.get('scene_key',''));status=str(d.get('status',''));note=str(d.get('note','')).strip()
+   if key not in {f'S{i}' for i in range(1,7)} or status not in ('pass','fail'):raise ValueError('Adegan atau status QC tidak valid.')
+   c.execute("INSERT OR REPLACE INTO scene_checks(work_id,version,scene_key,status,note) VALUES(1,?,?,?,?)",(w['current_version'],key,status,note))
+   if status=='fail':c.execute("UPDATE work SET stage='rendered',revision=revision+1 WHERE id=1")
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'qc_scene',?,?)",(w['current_version'],key+' '+status))
   elif op=='approve_video':
    if w['stage']!='rendered':raise Conflict('Video belum selesai dirender.')
    if d.get('checked')!='on':raise ValueError('Konfirmasi peninjauan video diperlukan.')
+   qc=[x['status'] for x in c.execute('SELECT status FROM scene_checks WHERE work_id=1 AND version=?',(w['current_version'],))]
+   if len(qc)!=6 or any(x!='pass' for x in qc):raise Conflict('Semua enam adegan harus lulus QC sebelum paket disetujui.')
    out=media_path(w['current_version']);folder=DATA/'Siap unggah'/f'IT-001-v{w["current_version"]}';folder.mkdir(parents=True,exist_ok=True)
    for ext in ('.mp4','.srt','.png'):shutil.copyfile(out.with_suffix(ext),folder/f'video{ext}')
    script_text=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']
@@ -103,6 +118,13 @@ def act(d):
    (folder/'siap.json').write_text(json.dumps({'code':w['code'],'version':w['current_version'],'approved':dt.datetime.now().isoformat(timespec='minutes')},ensure_ascii=False,indent=2),encoding='utf-8')
    c.execute("UPDATE work SET stage='ready',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'approve_video',?,'Paket siap unggah')",(w['current_version'],))
+  elif op=='schedule':
+   if w['stage']!='ready':raise Conflict('Buat paket siap unggah terlebih dahulu.')
+   channel=str(d.get('channel','')).strip();planned=str(d.get('planned','')).strip()
+   if channel not in ('YouTube Shorts','TikTok','Instagram Reels','Facebook Reels') or not planned:raise ValueError('Kanal dan waktu wajib diisi.')
+   if dt.datetime.fromisoformat(planned)<=dt.datetime.now():raise ValueError('Pilih waktu yang akan datang.')
+   c.execute('INSERT INTO schedules(work_id,version,channel,planned) VALUES(1,?,?,?)',(w['current_version'],channel,planned))
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'schedule',?,?)",(w['current_version'],channel+' '+planned))
   else:raise ValueError('Tindakan tidak dikenal.')
   result={'ok':True}
   c.execute('INSERT INTO requests VALUES(?,?,?)',(d['request_id'],body,json.dumps(result)))
