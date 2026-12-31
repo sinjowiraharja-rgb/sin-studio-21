@@ -38,6 +38,10 @@ class A1(unittest.TestCase):
     events=bridge.snapshot(dict(base,stage=stage))
     self.assertFalse(any(x['type']=='input.needed' for x in events))
     self.assertTrue(any(x['type']=='input.cleared' for x in events))
+  def test_metric_is_stored(self):
+   w=s.get_state()
+   s.act(dict(request_id='metric-test-1',revision=w['revision'],version=w['current_version'],op='metric',channel='YouTube Shorts',metric='tayangan',value=123,unit='count',observed_at='2099-01-01T12:00'))
+   self.assertEqual(s.get_state()['metrics'][0]['value'],123)
   def test_render_requires_approval_then_creates_media(self):
    first=s.get_state()
    if first['stage']=='review':
