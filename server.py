@@ -35,6 +35,18 @@ def initialize():
   if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
    c.execute("INSERT INTO work VALUES(1,'IT-001','Ukuran CSV sama, kok ZIP-nya beda jauh?',1,1,'review')")
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,1,?,?)',(SCRIPT,PROOF))
+def script_scenes(script):
+ # Keep the six QC slots aligned with the approved script, including revisions.
+ parts=[p.strip() for p in re.split(r'(?<=[.!?])\s+|\n+',script) if p.strip()]
+ if len(script.split())<6:raise ValueError('Naskah perlu minimal enam kata untuk enam adegan.')
+ while len(parts)>6:
+  i=min(range(len(parts)-1),key=lambda n:len((parts[n]+' '+parts[n+1]).split()))
+  parts[i:i+2]=[parts[i]+' '+parts[i+1]]
+ while len(parts)<6:
+  i=max(range(len(parts)),key=lambda n:len(parts[n].split()))
+  words=parts[i].split();mid=len(words)//2
+  parts[i:i+1]=[' '.join(words[:mid]),' '.join(words[mid:])]
+ return parts
 def get_state():
  with conn() as c:
   w=dict(c.execute('SELECT * FROM work WHERE id=1').fetchone())
@@ -42,7 +54,7 @@ def get_state():
   w.update(dict(ver));w['media']=f'/media/IT-001-v{w["current_version"]}.mp4' if media_path(w['current_version']).is_file() else ''
   pkg=DATA/'Siap unggah'/f'IT-001-v{w["current_version"]}';w['package']=str(pkg.relative_to(DATA)) if pkg.is_dir() else ''
   w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
-  scene_lines=['Pembuka: dua tabel ini sama besar.','Data latihan: sepuluh ribu baris berulang.','A acak dan B terurut.','Pengaturan kompresi sama.','Hasil ukuran ZIP dibandingkan.','Kesimpulan dibatasi pada data uji.']
+  scene_lines=script_scenes(w['script'])
   w['scenes']=[dict(scene_key=f'S{i+1}',text=t,**(dict(c.execute('SELECT status,note FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone()) if c.execute('SELECT 1 FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone() else {'status':'pending','note':''})) for i,t in enumerate(scene_lines)]
   w['schedules']=[dict(x) for x in c.execute('SELECT channel,planned,state FROM schedules WHERE work_id=1 ORDER BY planned')]
   w['metrics']=[dict(x) for x in c.execute('SELECT channel,metric,value,unit,observed_at,source FROM metrics WHERE work_id=1 ORDER BY observed_at DESC')]
@@ -52,14 +64,7 @@ def media_path(version=1):
 def render_work(w):
  if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
  if not available():raise ValueError('FFmpeg atau Pillow belum tersedia.')
- parts=[
-  'Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh?',
-  'Saya membuat sepuluh ribu baris data latihan dengan banyak pengulangan.',
-  'Tabel A memakai urutan acak. Tabel B mengelompokkan produk yang sama.',
-  'Keduanya dikompres dengan DEFLATE tingkat 6 dan ukuran CSV tetap sama.',
-  'ZIP A sekitar dua puluh ribu byte. ZIP B sekitar seribu seratus byte.',
-  'Pada data latihan ini, urutan baris ikut berpengaruh. Uji di salinan.'
- ]
+ parts=script_scenes(w['script'])
  out=media_path(w['current_version']);out.parent.mkdir(parents=True,exist_ok=True)
  render(dict(brand='Sin Studio 21',lines=parts,seconds=28),out)
  return out
@@ -86,7 +91,7 @@ def act(d):
   elif op=='submit':
    if w['stage']!='revision':raise Conflict('Karya tidak dalam revisi.')
    script=str(d.get('script','')).strip();proof=str(d.get('proof','')).strip()
-   if not script or not proof or len(script)>5000 or len(proof)>3000:raise ValueError('Lengkapi naskah dan bukti.')
+   if len(script.split())<6 or not proof or len(script)>5000 or len(proof)>3000:raise ValueError('Lengkapi naskah (minimal enam kata) dan bukti.')
    version=w['current_version']+1
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,?,?,?)',(version,script,proof))
    c.execute("UPDATE work SET stage='review',current_version=?,revision=revision+1 WHERE id=1",(version,))
@@ -180,4 +185,3 @@ if __name__=='__main__':
   threading.Thread(target=keep_office_updated,daemon=True).start()
  print('Sin Studio 21 A1 · http://'+HOST,flush=True)
  ThreadingHTTPServer(('127.0.0.1',PORT),Handler).serve_forever()
-
