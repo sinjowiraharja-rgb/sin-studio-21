@@ -18,6 +18,17 @@ POOL = [
     ('AI', 'Apa itu halusinasi pada jawaban AI?', 'Periksa contoh jawaban terhadap sumber yang dapat diverifikasi.', 'Gunakan contoh yang aman dan verifikasi klaim dengan sumber primer.'),
 ]
 
+MONETIZATION = {
+    'Data': 'Seri latihan data dengan contoh yang dapat diunduh.',
+    'Keamanan digital': 'Kelas keamanan dasar setelah materi dan klaimnya diuji.',
+    'Produktivitas': 'Afiliasi alat kerja yang benar-benar digunakan dan diungkapkan.',
+    'AI': 'Seri evaluasi alat AI dengan kriteria uji yang terbuka.',
+    'Perangkat': 'Ulasan perangkat dengan pengukuran sendiri dan pengungkapan afiliasi.',
+    'Pemrograman': 'Paket latihan atau kelas pemrograman berbasis proyek contoh.',
+    'Web': 'Seri praktik web dengan proyek contoh yang dapat dicoba penonton.',
+}
+OLD_MONETIZATION = 'Potensi seri edukasi atau sponsor relevan setelah audiens terbentuk.'
+
 def options(batch):
     start = ((batch - 1) * 5) % len(POOL)
     result = []
@@ -25,13 +36,14 @@ def options(batch):
         category, title, angle, check = POOL[(start + i) % len(POOL)]
         result.append(dict(category=category, title=title, angle=angle, verification=check,
                            channel='YouTube Shorts',
-                           monetization='Potensi seri edukasi atau sponsor relevan setelah audiens terbentuk.'))
+                           monetization=MONETIZATION[category]))
     return result
 
 def draft(idea):
     script = (f"{idea['title']}\n{idea['angle']}\n"
-              "Tunjukkan contoh langkah demi langkah. Jelaskan hasil yang benar-benar diamati. "
-              "Tutup dengan pertanyaan untuk penonton.")
+              "[Masukkan hasil uji yang benar-benar diamati.]\n"
+              "[Jelaskan satu batasan atau kondisi saat tips ini tidak berlaku.]\n"
+              "[Tutup dengan langkah yang bisa dicoba penonton.]")
     proof = 'Belum diverifikasi. ' + idea['verification']
     if idea.get('research_note'): proof += '\nCatatan riset: ' + idea['research_note']
     for source in idea.get('sources', []):
