@@ -1,0 +1,109 @@
+import os, sqlite3, json, threading, secrets
+from pathlib import Path
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import bridge
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.environ.get('SIN_DATA',ROOT/'Data'))
+DATA.mkdir(parents=True,exist_ok=True)
+DB=DATA/'studio.sqlite'
+PORT=int(os.environ.get('SIN_PORT','8791'))
+HOST=f'127.0.0.1:{PORT}'
+TOKEN=secrets.token_urlsafe(24)
+LOCK=threading.RLock()
+SCRIPT='Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh? Pada data latihan, ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. Keduanya menggunakan DEFLATE tingkat 6. Hasil ini berlaku untuk data yang diuji.'
+PROOF='Dua CSV masing-masing 220.021 byte. ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. DEFLATE tingkat 6.'
+def conn():
+ c=sqlite3.connect(DB,timeout=10);c.row_factory=sqlite3.Row
+ c.execute('PRAGMA foreign_keys=ON')
+ return c
+def initialize():
+ with conn() as c:
+  c.executescript("""CREATE TABLE IF NOT EXISTS work(id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, title TEXT NOT NULL, current_version INTEGER NOT NULL, revision INTEGER NOT NULL, stage TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS script_versions(work_id INTEGER NOT NULL REFERENCES work(id),version INTEGER NOT NULL,script TEXT NOT NULL,proof TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(work_id,version));
+  CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL REFERENCES work(id),version INTEGER NOT NULL,decision TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS requests(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,kind TEXT NOT NULL,version INTEGER NOT NULL,detail TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);""")
+  if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
+   c.execute("INSERT INTO work VALUES(1,'IT-001','Ukuran CSV sama, kok ZIP-nya beda jauh?',1,1,'review')")
+   c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,1,?,?)',(SCRIPT,PROOF))
+def get_state():
+ with conn() as c:
+  w=dict(c.execute('SELECT * FROM work WHERE id=1').fetchone())
+  ver=c.execute('SELECT script,proof FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()
+  w.update(dict(ver));w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
+  return w
+class Conflict(Exception):pass
+def act(d):
+ if not isinstance(d,dict) or not isinstance(d.get('request_id'),str) or not 8<=len(d['request_id'])<=80:raise ValueError('Permintaan tidak valid.')
+ with LOCK,conn() as c:
+  c.execute('BEGIN IMMEDIATE')
+  old=c.execute('SELECT body,result FROM requests WHERE request_id=?',(d['request_id'],)).fetchone()
+  body=json.dumps(d,sort_keys=True,ensure_ascii=False)
+  if old:
+   if old['body']!=body:raise Conflict('ID permintaan sudah dipakai untuk tindakan lain.')
+   return json.loads(old['result'])
+  w=c.execute('SELECT * FROM work WHERE id=1').fetchone()
+  if d.get('revision')!=w['revision'] or d.get('version')!=w['current_version']:raise Conflict('Versi telah berubah. Muat ulang dan periksa versi terbaru.')
+  op=d.get('op')
+  if op=='revise':
+   reason=str(d.get('reason','')).strip()
+   if not reason or len(reason)>500:raise ValueError('Isi alasan revisi, maksimal 500 karakter.')
+   if w['stage']!='review':raise Conflict('Naskah tidak sedang menunggu tinjauan.')
+   c.execute("INSERT INTO decisions(work_id,version,decision,reason) VALUES(1,?,'revisi',?)",(w['current_version'],reason))
+   c.execute("UPDATE work SET stage='revision',revision=revision+1 WHERE id=1")
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'revision',?,?)",(w['current_version'],reason))
+  elif op=='submit':
+   if w['stage']!='revision':raise Conflict('Karya tidak dalam revisi.')
+   script=str(d.get('script','')).strip();proof=str(d.get('proof','')).strip()
+   if not script or not proof or len(script)>5000 or len(proof)>3000:raise ValueError('Lengkapi naskah dan bukti.')
+   version=w['current_version']+1
+   c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,?,?,?)',(version,script,proof))
+   c.execute("UPDATE work SET stage='review',current_version=?,revision=revision+1 WHERE id=1",(version,))
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'submit',?,'Naskah diajukan kembali')",(version,))
+  elif op=='approve':
+   if w['stage']!='review':raise Conflict('Naskah tidak sedang menunggu tinjauan.')
+   c.execute("INSERT INTO decisions(work_id,version,decision) VALUES(1,?,'setuju')",(w['current_version'],))
+   c.execute("UPDATE work SET stage='approved',revision=revision+1 WHERE id=1")
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'approve',?,'Naskah disetujui')",(w['current_version'],))
+  elif op=='render':
+   if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
+   raise ValueError('Render belum tersedia pada Tahap A1.')
+  else:raise ValueError('Tindakan tidak dikenal.')
+  result={'ok':True}
+  c.execute('INSERT INTO requests VALUES(?,?,?)',(d['request_id'],body,json.dumps(result)))
+ if os.environ.get('SIN_BRIDGE','1')=='1':bridge.send(bridge.snapshot(get_state()))
+ return result
+class Handler(BaseHTTPRequestHandler):
+ def reply(self,b,code=200,kind='application/json; charset=utf-8'):
+  if not isinstance(b,bytes):b=json.dumps(b,ensure_ascii=False).encode()
+  self.send_response(code);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(b)
+ def do_GET(self):
+  if self.headers.get('Host')!=HOST:return self.send_error(403)
+  if self.path=='/':
+   b=(ROOT/'office.html').read_text(encoding='utf-8').replace('</body>',(ROOT/'integration.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN)+'</body>')
+   return self.reply(b.encode(),kind='text/html; charset=utf-8')
+  if self.path=='/api/state':return self.reply(get_state())
+  if self.path=='/dashboard':return self.reply((ROOT/'dashboard.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN).encode(),kind='text/html; charset=utf-8')
+  self.send_error(404)
+ def do_POST(self):
+  if self.path!='/api/action' or self.headers.get('Host')!=HOST or self.headers.get('Origin')!='http://'+HOST or self.headers.get('X-Sin-Token')!=TOKEN or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  try:
+   n=int(self.headers.get('Content-Length','0'))
+   if not 0<n<=12000:raise ValueError('Ukuran permintaan tidak valid.')
+   self.reply(act(json.loads(self.rfile.read(n))))
+  except Conflict as e:self.reply({'error':str(e)},409)
+  except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
+ def log_message(self,*args):pass
+if __name__=='__main__':
+ initialize()
+ if os.environ.get('SIN_BRIDGE','1')=='1':
+  bridge.send(bridge.snapshot(get_state()))
+  def keep_office_updated():
+   import time
+   while True:
+    time.sleep(300)
+    bridge.send(bridge.snapshot(get_state()))
+  threading.Thread(target=keep_office_updated,daemon=True).start()
+ print('Sin Studio 21 A1 · http://'+HOST,flush=True)
+ ThreadingHTTPServer(('127.0.0.1',PORT),Handler).serve_forever()
+
