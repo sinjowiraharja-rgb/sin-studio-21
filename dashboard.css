@@ -1,5 +1,6 @@
 :root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#19372e;background:#f5f4ed;font-size:16px}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:#f5f4ed;color:#19372e}
 main{max-width:1180px;margin:auto;padding:0 24px 72px}
 nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid #d2d9ce;padding:18px 0;font-size:.9rem}
