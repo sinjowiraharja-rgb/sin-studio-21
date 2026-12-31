@@ -49,10 +49,16 @@ class A1(unittest.TestCase):
    self.assertEqual(s.get_state()['stage'],'rendered')
    with self.assertRaises(ValueError):
     s.act(dict(op='approve_video',request_id='video-no-check',revision=s.get_state()['revision'],version=1,checked=''))
-   s.act(dict(op='approve_video',request_id='video-check',revision=s.get_state()['revision'],version=1,checked='on'))
+   with self.assertRaises(s.Conflict):
+    s.act(dict(op='approve_video',request_id='video-check',revision=s.get_state()['revision'],version=1,checked='on'))
+   for i in range(1,7):
+    s.act(dict(op='qc_scene',request_id=f'qc-scene-{i}',revision=s.get_state()['revision'],version=1,scene_key=f'S{i}',status='pass',note='Diperiksa'))
+   s.act(dict(op='approve_video',request_id='video-check-ok',revision=s.get_state()['revision'],version=1,checked='on'))
    self.assertEqual(s.get_state()['stage'],'ready')
    self.assertTrue((Path(s.DATA)/'Siap unggah'/'IT-001-v1'/'siap.json').is_file())
    cues=(Path(s.DATA)/'media'/'IT-001-v1.srt').read_text(encoding='utf8').count('\n\n')
    self.assertEqual(cues,6)
+   s.act(dict(op='schedule',request_id='schedule-1',revision=s.get_state()['revision'],version=1,channel='YouTube Shorts',planned='2099-01-01T19:00'))
+   self.assertEqual(len(s.get_state()['schedules']),1)
 if __name__=='__main__':unittest.main()
 
