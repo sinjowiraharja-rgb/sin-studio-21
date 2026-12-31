@@ -103,7 +103,9 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/api/state':return self.reply(get_state())
   if self.path.startswith('/media/'):
    target=(DATA/'media'/Path(self.path.removeprefix('/media/')).name)
-   if target.is_file():return self.reply(target.read_bytes(),kind='video/mp4')
+   if target.is_file():
+    kinds={'.mp4':'video/mp4','.srt':'application/x-subrip','.png':'image/png'}
+    return self.reply(target.read_bytes(),kind=kinds.get(target.suffix,'application/octet-stream'))
   if self.path=='/dashboard':return self.reply((ROOT/'dashboard.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN).encode(),kind='text/html; charset=utf-8')
   self.send_error(404)
  def do_POST(self):
