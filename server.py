@@ -1,7 +1,9 @@
-import os, sqlite3, json, threading, secrets
+import os, sqlite3, json, threading, secrets, re
+from contextlib import contextmanager
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import bridge
+from media import render, available
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('SIN_DATA',ROOT/'Data'))
 DATA.mkdir(parents=True,exist_ok=True)
@@ -12,10 +14,14 @@ TOKEN=secrets.token_urlsafe(24)
 LOCK=threading.RLock()
 SCRIPT='Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh? Pada data latihan, ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. Keduanya menggunakan DEFLATE tingkat 6. Hasil ini berlaku untuk data yang diuji.'
 PROOF='Dua CSV masing-masing 220.021 byte. ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. DEFLATE tingkat 6.'
+@contextmanager
 def conn():
  c=sqlite3.connect(DB,timeout=10);c.row_factory=sqlite3.Row
  c.execute('PRAGMA foreign_keys=ON')
- return c
+ try:
+  yield c
+  c.commit()
+ finally: c.close()
 def initialize():
  with conn() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS work(id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, title TEXT NOT NULL, current_version INTEGER NOT NULL, revision INTEGER NOT NULL, stage TEXT NOT NULL);
@@ -30,8 +36,19 @@ def get_state():
  with conn() as c:
   w=dict(c.execute('SELECT * FROM work WHERE id=1').fetchone())
   ver=c.execute('SELECT script,proof FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()
-  w.update(dict(ver));w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
+  w.update(dict(ver));w['media']=f'/media/IT-001-v{w["current_version"]}.mp4' if media_path(w['current_version']).is_file() else ''
+  w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
   return w
+def media_path(version=1):
+ return DATA/'media'/f'IT-001-v{version}.mp4'
+def render_work(w):
+ if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
+ if not available():raise ValueError('FFmpeg atau Pillow belum tersedia.')
+ parts=[x.strip() for x in re.split(r'(?<=[.!?])\s+',w['script']) if x.strip()]
+ parts=(parts+['Tinjau hasil pada data latihan.']*5)[:5]
+ out=media_path(w['current_version']);out.parent.mkdir(parents=True,exist_ok=True)
+ render(dict(brand='Sin Studio 21',lines=parts,seconds=28),out)
+ return out
 class Conflict(Exception):pass
 def act(d):
  if not isinstance(d,dict) or not isinstance(d.get('request_id'),str) or not 8<=len(d['request_id'])<=80:raise ValueError('Permintaan tidak valid.')
@@ -66,8 +83,9 @@ def act(d):
    c.execute("UPDATE work SET stage='approved',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'approve',?,'Naskah disetujui')",(w['current_version'],))
   elif op=='render':
-   if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
-   raise ValueError('Render belum tersedia pada Tahap A1.')
+   out=render_work(dict(w,script=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']))
+   c.execute("UPDATE work SET stage='rendered',revision=revision+1 WHERE id=1")
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'render',?,?)",(w['current_version'],str(out.name)))
   else:raise ValueError('Tindakan tidak dikenal.')
   result={'ok':True}
   c.execute('INSERT INTO requests VALUES(?,?,?)',(d['request_id'],body,json.dumps(result)))
@@ -83,6 +101,9 @@ class Handler(BaseHTTPRequestHandler):
    b=(ROOT/'office.html').read_text(encoding='utf-8').replace('</body>',(ROOT/'integration.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN)+'</body>')
    return self.reply(b.encode(),kind='text/html; charset=utf-8')
   if self.path=='/api/state':return self.reply(get_state())
+  if self.path.startswith('/media/'):
+   target=(DATA/'media'/Path(self.path.removeprefix('/media/')).name)
+   if target.is_file():return self.reply(target.read_bytes(),kind='video/mp4')
   if self.path=='/dashboard':return self.reply((ROOT/'dashboard.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN).encode(),kind='text/html; charset=utf-8')
   self.send_error(404)
  def do_POST(self):
