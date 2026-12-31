@@ -15,4 +15,4 @@ function qc(scene_key,status){let note=status==='pass'?'Diperiksa pemilik':'Perl
 async function act(op,scene_key='',status='',note=''){let d={request_id:crypto.randomUUID(),work_id:work.id,revision:work.revision,version:work.current_version,op};if(op==='qc_scene'){d.scene_key=scene_key;d.status=status;d.note=note}if(op==='approve_video')d.checked=el('checked').checked?'on':'';if(op==='schedule'){d.channel=el('channel').value;d.planned=el('planned').value}if(op==='revise')d.reason=el('reason').value;if(op==='submit'){d.script=el('scriptEdit').value;d.proof=el('proofEdit').value}let r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Sin-Token':token},body:JSON.stringify(d)});let j=await r.json();if(!r.ok){el('error').textContent=j.error;return}el('error').textContent='';await load()}
 function escapeHTML(s){let e=document.createElement('span');e.textContent=s;return e.innerHTML}
 load();setInterval(()=>load(),3000);
-</script><script src="/planning.js"></script></html>
+</script><script src="/planning.js"></script><script src="/distribution.js"></script></html>
