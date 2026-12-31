@@ -52,5 +52,7 @@ class A1(unittest.TestCase):
    s.act(dict(op='approve_video',request_id='video-check',revision=s.get_state()['revision'],version=1,checked='on'))
    self.assertEqual(s.get_state()['stage'],'ready')
    self.assertTrue((Path(s.DATA)/'Siap unggah'/'IT-001-v1'/'siap.json').is_file())
+   cues=(Path(s.DATA)/'media'/'IT-001-v1.srt').read_text(encoding='utf8').count('\n\n')
+   self.assertEqual(cues,6)
 if __name__=='__main__':unittest.main()
 
