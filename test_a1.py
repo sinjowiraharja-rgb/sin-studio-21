@@ -6,6 +6,14 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
+  def test_render_uses_approved_script(self):
+   from unittest.mock import patch
+   script='Satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas.'
+   with patch.object(s,'available',return_value=True), patch.object(s,'render') as render:
+    s.render_work(dict(stage='approved',current_version=2,script=script))
+   lines=render.call_args.args[0]['lines']
+   self.assertEqual(len(lines),6)
+   self.assertEqual(' '.join(lines),script)
   def setUp(self):
    Path(s.DB).unlink(missing_ok=True)
    s.initialize()
@@ -65,4 +73,3 @@ class A1(unittest.TestCase):
    s.act(dict(op='schedule',request_id='schedule-1',revision=s.get_state()['revision'],version=1,channel='YouTube Shorts',planned='2099-01-01T19:00'))
    self.assertEqual(len(s.get_state()['schedules']),1)
 if __name__=='__main__':unittest.main()
-
