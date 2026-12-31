@@ -12,6 +12,7 @@ PORT=int(os.environ.get('SIN_PORT','8791'))
 HOST=f'127.0.0.1:{PORT}'
 TOKEN=secrets.token_urlsafe(24)
 LOCK=threading.RLock()
+RENDERING=threading.Event()
 SCRIPT='Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh? Pada data latihan, ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. Keduanya menggunakan DEFLATE tingkat 6. Hasil ini berlaku untuk data yang diuji.'
 PROOF='Dua CSV masing-masing 220.021 byte. ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. DEFLATE tingkat 6.'
 @contextmanager
@@ -56,7 +57,7 @@ def get_state():
   w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
   scene_lines=script_scenes(w['script'])
   w['scenes']=[dict(scene_key=f'S{i+1}',text=t,**(dict(c.execute('SELECT status,note FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone()) if c.execute('SELECT 1 FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone() else {'status':'pending','note':''})) for i,t in enumerate(scene_lines)]
-  w['schedules']=[dict(x) for x in c.execute('SELECT channel,planned,state FROM schedules WHERE work_id=1 ORDER BY planned')]
+  w['schedules']=[dict(x) for x in c.execute('SELECT version,channel,planned,state FROM schedules WHERE work_id=1 ORDER BY planned')]
   w['metrics']=[dict(x) for x in c.execute('SELECT channel,metric,value,unit,observed_at,source FROM metrics WHERE work_id=1 ORDER BY observed_at DESC')]
   return w
 def media_path(version=1):
@@ -102,7 +103,16 @@ def act(d):
    c.execute("UPDATE work SET stage='approved',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'approve',?,'Naskah disetujui')",(w['current_version'],))
   elif op=='render':
-   out=render_work(dict(w,script=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']))
+   render_state=dict(w,script=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script'])
+   if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
+   RENDERING.set()
+   try:
+    if os.environ.get('SIN_BRIDGE','1')=='1':bridge.send(bridge.render_event(render_state,'turn.start'))
+    out=render_work(render_state)
+   except Exception:
+    if os.environ.get('SIN_BRIDGE','1')=='1':bridge.send(bridge.render_event(render_state,'turn.failed'))
+    raise
+   finally:RENDERING.clear()
    c.execute("UPDATE work SET stage='rendered',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'render',?,?)",(w['current_version'],str(out.name)))
    for i in range(1,7):c.execute("INSERT OR REPLACE INTO scene_checks(work_id,version,scene_key,status,note) VALUES(1,?,?,'pending','')",(w['current_version'],f'S{i}'))
@@ -181,7 +191,7 @@ if __name__=='__main__':
    import time
    while True:
     time.sleep(300)
-    bridge.send(bridge.snapshot(get_state()))
+    if not RENDERING.is_set():bridge.send(bridge.snapshot(get_state()))
   threading.Thread(target=keep_office_updated,daemon=True).start()
  print('Sin Studio 21 A1 · http://'+HOST,flush=True)
  ThreadingHTTPServer(('127.0.0.1',PORT),Handler).serve_forever()
