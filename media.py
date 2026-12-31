@@ -32,13 +32,14 @@ def wrap(draw,msg,width):
 def card(v,i):
     from PIL import Image,ImageDraw
     ink,cream,lime,purple='#192a35','#fff9ed','#daf48f','#ccb8fc'
-    bg,fg,accent=[(ink,cream,lime),(purple,ink,cream),(cream,ink,purple),(lime,ink,cream),(ink,cream,purple)][i]
+    colors=[(ink,cream,lime),(purple,ink,cream),(cream,ink,purple),(lime,ink,cream),(ink,cream,purple),(cream,ink,lime)]
+    bg,fg,accent=colors[i%len(colors)]
     im=Image.new('RGB',(720,1280),bg)
     d=ImageDraw.Draw(im)
     d.rounded_rectangle((55,91,103,139),12,fill=accent)
     for j in range(3):d.line((65+j*11,122-j*4,65+j*11,129-6*j),fill=ink,width=6)
     d.text((119,112),v['brand'][:23],font=font(25),fill=fg,anchor='lm')
-    d.text((646,114),f'0{i+1} / 05',font=font(22),fill=fg,anchor='rm')
+    d.text((646,114),f'0{i+1} / {len(v["lines"]):02}',font=font(22),fill=fg,anchor='rm')
     d.line((55,174,652,174),fill=fg,width=2)
     for j in range(7):
         t=j*32
@@ -51,7 +52,10 @@ def card(v,i):
     top=529+(553-len(lines)*f.size*1.32)/2
     for j,line in enumerate(lines):
         d.text((58,top+j*f.size*1.32),line,font=f,anchor='lt',fill=fg)
-    for j in range(5):d.rounded_rectangle((58+j*116,1110,163+j*116,1118),4,fill=accent if j==i else fg)
+    total=len(v['lines'])
+    for j in range(total):
+        x=58+j*(594//total)
+        d.rounded_rectangle((x,1110,x+(560//total),1118),4,fill=accent if j==i else fg)
     return im
 def srt_time(n):
     s,ms=divmod(round(n*1000),1000)
@@ -60,16 +64,18 @@ def render(v,path,audio=''):
     exe=ffmpeg()
     duration=v['seconds']
     weights=[max(4,len(t.split())) for t in v['lines']]
-    points=[round(duration*sum(weights[:i])/sum(weights)*24)/24 for i in range(6)]
+    count=len(v['lines'])
+    if not 3<=count<=8:raise ValueError('Jumlah adegan harus 3 sampai 8.')
+    points=[round(duration*sum(weights[:i])/sum(weights)*24)/24 for i in range(count+1)]
     with tempfile.TemporaryDirectory() as tmp:
         wd=Path(tmp)
         text=''
         parts=['ffconcat version 1.0']
-        for i in range(5):
+        for i in range(count):
             card(v,i).save(wd/f'{i}.png')
             text+=f'{i+1}\n{srt_time(points[i])} --> {srt_time(points[i+1])}\n{v["lines"][i]}\n\n'
             parts.extend([f'file {i}.png',f'duration {points[i+1]-points[i]}'])
-        parts.append('file 4.png')
+        parts.append(f'file {count-1}.png')
         (wd/'list.txt').write_text('\n'.join(parts)+'\n',encoding='ascii')
         args=[exe,'-v','error','-nostdin','-f','concat','-safe','1','-i','list.txt']
         if audio:
