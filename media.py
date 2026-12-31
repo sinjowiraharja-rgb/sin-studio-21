@@ -1,6 +1,5 @@
-"""Video rendering engine for Sin Studio 21 (1080x1920 vertical Shorts with audio & captions)."""
+"""Video rendering engine for Sin Studio 21 (1080x1920 Studio Shorts with ambient glass visuals, audio & captions)."""
 import base64
-import math
 import re
 import shutil
 import subprocess
@@ -16,14 +15,14 @@ SCENE_ROLE_LABELS = (
     "LANGKAH BERIKUTNYA",
 )
 
-# Tropical Kantor editorial palettes: (bg, fg, accent, card_bg, tag_bg, tag_fg)
-PALETTES = (
-    ("#153328", "#fdfaf2", "#e8b84b", "#1e4637", "#e8b84b", "#153328"),
-    ("#fdfaf2", "#153328", "#2a7a56", "#edf3e8", "#153328", "#fdfaf2"),
-    ("#1e4637", "#fdfaf2", "#d96b3d", "#153328", "#d96b3d", "#fdfaf2"),
-    ("#f3ede0", "#153328", "#c85a32", "#ffffff", "#c85a32", "#fdfaf2"),
-    ("#122b22", "#fdfaf2", "#8ec983", "#1e4637", "#8ec983", "#122b22"),
-    ("#2a7a56", "#fdfaf2", "#e8b84b", "#1a5239", "#e8b84b", "#153328"),
+# Studio Malam palettes: (base_rgb, glow1_rgba, glow2_rgba, accent_rgb, accent2_rgb, fg_rgb, muted_rgb)
+STUDIO_PALETTES = (
+    ((7, 13, 24), (14, 165, 233, 95), (16, 185, 129, 75), (34, 211, 238), (16, 185, 129), (244, 248, 255), (148, 163, 184)),
+    ((9, 14, 26), (244, 63, 94, 88), (59, 130, 246, 80), (251, 113, 133), (96, 165, 250), (244, 248, 255), (148, 163, 184)),
+    ((7, 16, 22), (16, 185, 129, 98), (34, 211, 238, 72), (52, 211, 153), (34, 211, 238), (244, 248, 255), (148, 163, 184)),
+    ((8, 14, 28), (59, 130, 246, 98), (245, 158, 11, 70), (96, 165, 250), (251, 191, 36), (244, 248, 255), (148, 163, 184)),
+    ((6, 15, 21), (16, 185, 129, 105), (59, 130, 246, 68), (52, 211, 153), (251, 191, 36), (244, 248, 255), (148, 163, 184)),
+    ((10, 15, 26), (245, 158, 11, 90), (14, 165, 233, 82), (251, 191, 36), (34, 211, 238), (244, 248, 255), (148, 163, 184)),
 )
 
 
@@ -49,9 +48,9 @@ def font(size, bold=True):
     """Pick a clean sans-serif TrueType font across Windows and Linux."""
     from PIL import ImageFont
     candidates = (
-        ["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]
+        ["segoeuib.ttf", "arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"]
         if bold
-        else ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
+        else ["segoeui.ttf", "arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf"]
     )
     for name in candidates:
         try:
@@ -59,6 +58,17 @@ def font(size, bold=True):
         except OSError:
             continue
     return ImageFont.load_default(size=size)
+
+
+def mono_font(size):
+    """Pick a crisp monospace font for code/metric badges."""
+    from PIL import ImageFont
+    for name in ["consolab.ttf", "DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf"]:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return font(size, bold=True)
 
 
 def probe_media(path):
@@ -159,87 +169,238 @@ def split_caption_chunks(text, max_words=6):
     return chunks
 
 
-def _draw_motif(draw, box, scene_idx, fg, accent, card_bg):
-    """Draw a clean editorial visual illustration inside the upper-middle frame."""
-    x0, y0, x1, y1 = box
-    w = x1 - x0
-    h = y1 - y0
-    cx = (x0 + x1) // 2
-    cy = (y0 + y1) // 2
-    draw.rounded_rectangle(box, radius=38, fill=card_bg, outline=accent, width=4)
+def _studio_backdrop(size, base_rgb, glow1_rgba, glow2_rgba):
+    """Generate a smooth atmospheric dark-studio backdrop with Gaussian-blurred light pools."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    W, H = size
+    sw, sh = max(120, W // 4), max(210, H // 4)
+    img = Image.new("RGBA", (sw, sh), (*base_rgb, 255))
+    d = ImageDraw.Draw(img)
+
+    # Subtle vertical luminance falloff
+    for y in range(sh):
+        t = y / max(1, sh - 1)
+        r = min(255, int(base_rgb[0] + 10 * (1 - abs(t - 0.35) * 1.4)))
+        g = min(255, int(base_rgb[1] + 14 * (1 - abs(t - 0.35) * 1.4)))
+        b = min(255, int(base_rgb[2] + 24 * (1 - abs(t - 0.35) * 1.4)))
+        d.line([(0, y), (sw, y)], fill=(max(0, r), max(0, g), max(0, b), 255))
+
+    # Two soft studio ambient glow pools
+    blob = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(blob)
+    bd.ellipse((int(-sw * 0.25), int(sh * 0.04), int(sw * 0.78), int(sh * 0.56)), fill=glow1_rgba)
+    bd.ellipse((int(sw * 0.28), int(sh * 0.44), int(sw * 1.28), int(sh * 0.96)), fill=glow2_rgba)
+    blob = blob.filter(ImageFilter.GaussianBlur(radius=32))
+    img = Image.alpha_composite(img, blob)
+
+    # Upscale smoothly to target resolution
+    return img.resize((W, H), Image.Resampling.BILINEAR)
+
+
+def _glass_panel(base_rgba, box, radius=32, fill_rgba=(15, 23, 42, 188), border_rgba=(148, 163, 184, 58), border_w=2, glow_rgba=None):
+    """Composite a translucent glass panel with optional ambient edge shadow onto base_rgba."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    W, H = base_rgba.size
+    x0, y0, x1, y1 = [int(v) for v in box]
+    if glow_rgba is not None:
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        sd.rounded_rectangle((x0 + 6, y0 + 18, x1 + 6, y1 + 18), radius=radius, fill=glow_rgba)
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=22))
+        base_rgba = Image.alpha_composite(base_rgba, sh)
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle((x0, y0, x1, y1), radius=radius, fill=fill_rgba, outline=border_rgba, width=border_w)
+    # Subtle top specular highlight edge
+    od.line([(x0 + radius, y0 + 2), (x1 - radius, y0 + 2)], fill=(255, 255, 255, 48), width=2)
+    return Image.alpha_composite(base_rgba, ov)
+
+
+def _draw_studio_visual(base_rgba, box, scene_idx, accent, accent2, fg, muted):
+    """Draw a sleek IT/editorial visual dashboard card tailored to each Shorts scene role."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    x0, y0, x1, y1 = [int(v) for v in box]
+    w, h = x1 - x0, y1 - y0
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+
+    base_rgba = _glass_panel(
+        base_rgba,
+        box,
+        radius=36,
+        fill_rgba=(13, 21, 37, 206),
+        border_rgba=(*accent, 95),
+        border_w=3,
+        glow_rgba=(0, 0, 0, 120),
+    )
+
+    ov = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+
+    # Top macOS-style subtle window bar inside visual card
+    bar_y = y0 + 54
+    for k, col in enumerate(((244, 63, 94, 210), (245, 158, 11, 210), (16, 185, 129, 210))):
+        dot_x = x0 + 44 + k * 28
+        d.ellipse((dot_x - 7, bar_y - 7, dot_x + 7, bar_y + 7), fill=col)
+    titles = ("LIVE SIGNAL", "DIAGNOSTIC CHART", "BENCHMARK · A", "BENCHMARK · B", "VERIFIED SUMMARY", "SAVE & FOLLOW")
+    lbl = titles[scene_idx % len(titles)]
+    d.text((x1 - 42, bar_y), lbl, font=mono_font(22), fill=(*muted, 210), anchor="rm")
+    d.line([(x0 + 34, y0 + 88), (x1 - 34, y0 + 88)], fill=(148, 163, 184, 38), width=2)
 
     if scene_idx == 0:
-        # Hook: layered bold concentric signal rings + spark triangle
-        for r, width in ((220, 4), (165, 5), (112, 6)):
-            draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=accent if r == 165 else fg, width=width)
-        draw.ellipse((cx - 72, cy - 72, cx + 72, cy + 72), fill=accent)
-        pts = [(cx - 18, cy - 30), (cx + 30, cy), (cx - 18, cy + 30)]
-        draw.polygon(pts, fill=card_bg)
+        # Hook: luminous radar ring + audio waveform bars + play icon
+        glow = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.ellipse((cx - 135, cy - 115, cx + 135, cy + 155), fill=(*accent, 92))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=38))
+        base_rgba = Image.alpha_composite(base_rgba, glow)
+
+        for r, alpha, width in ((185, 42, 3), (140, 88, 3), (96, 190, 4)):
+            d.ellipse((cx - r, cy + 20 - r, cx + r, cy + 20 + r), outline=(*accent, alpha), width=width)
+        d.ellipse((cx - 72, cy - 52, cx + 72, cy + 92), fill=(*accent, 255))
+        d.polygon([(cx - 16, cy - 12), (cx + 28, cy + 20), (cx - 16, cy + 52)], fill=(7, 13, 24, 255))
+
+        # Flanking subtle waveform bars
+        heights = [26, 48, 72, 40, 62, 34]
+        for j, bh in enumerate(heights):
+            lx = x0 + 70 + j * 24
+            rx = x1 - 70 - j * 24
+            d.rounded_rectangle((lx - 5, cy + 20 - bh, lx + 5, cy + 20 + bh), radius=5, fill=(*accent2, 165))
+            d.rounded_rectangle((rx - 5, cy + 20 - bh, rx + 5, cy + 20 + bh), radius=5, fill=(*accent, 165))
+
     elif scene_idx == 1:
-        # Problem: asymmetric comparison bars
-        bar_w = int(w * 0.14)
-        base_y = y1 - int(h * 0.20)
-        heights = [0.28, 0.56, 0.36, 0.64, 0.42]
-        start_x = cx - int(bar_w * 2.8)
-        for j, ratio in enumerate(heights):
-            bx = start_x + j * int(bar_w * 1.15)
-            bh = int(h * ratio)
-            fill = accent if j == 3 else fg
-            draw.rounded_rectangle((bx, base_y - bh, bx + bar_w, base_y), radius=14, fill=fill)
-        draw.line((x0 + 90, base_y + 10, x1 - 90, base_y + 10), fill=fg, width=5)
+        # Problem: clean analytics bar chart with horizontal gridlines
+        gx0, gx1 = x0 + 78, x1 - 78
+        gy0, gy1 = y0 + 165, y1 - 110
+        for step in range(4):
+            yy = gy0 + int((gy1 - gy0) * step / 3)
+            d.line([(gx0, yy), (gx1, yy)], fill=(148, 163, 184, 38), width=2)
+        ratios = [0.34, 0.58, 0.42, 0.88, 0.52]
+        n = len(ratios)
+        slot_w = (gx1 - gx0) // n
+        bw = int(slot_w * 0.58)
+        for j, rat in enumerate(ratios):
+            bx = gx0 + j * slot_w + (slot_w - bw) // 2
+            bh = int((gy1 - gy0) * rat)
+            col = (*accent, 245) if j == 3 else (*accent2, 135)
+            d.rounded_rectangle((bx, gy1 - bh, bx + bw, gy1), radius=14, fill=col)
+        # Peak dot pill
+        px = gx0 + 3 * slot_w + slot_w // 2
+        py = gy1 - int((gy1 - gy0) * 0.88) - 28
+        d.rounded_rectangle((px - 52, py - 20, px + 52, py + 16), radius=18, fill=(*accent, 255))
+        d.text((px, py - 2), "FOKUS", font=mono_font(20), fill=(12, 18, 30, 255), anchor="mm")
+
     elif scene_idx in (2, 3):
-        # Demo / Evidence cards side-by-side
-        pad = 64
-        gap = 36
+        # Demo / Evidence: crisp side-by-side comparison cards A vs B
+        pad = 54
+        gap = 34
         cw = (w - 2 * pad - gap) // 2
-        cy0 = y0 + 96
-        cy1 = y1 - 96
-        left_fill = accent if scene_idx == 2 else card_bg
-        right_fill = card_bg if scene_idx == 2 else accent
-        draw.rounded_rectangle((x0 + pad, cy0, x0 + pad + cw, cy1), radius=26, fill=left_fill, outline=fg, width=5)
-        draw.rounded_rectangle((x0 + pad + cw + gap, cy0, x1 - pad, cy1), radius=26, fill=right_fill, outline=fg, width=5)
-        # Abstract lines representing data/comparison
-        for side_x, color in ((x0 + pad + 34, card_bg if scene_idx == 2 else fg), (x0 + pad + cw + gap + 34, fg if scene_idx == 2 else card_bg)):
-            line_count = 4 if side_x < cx else 2
-            for k in range(line_count):
-                ly = cy0 + 70 + k * 48
-                lw = cw - 68 - (k % 2) * 34
-                draw.rounded_rectangle((side_x, ly, side_x + lw, ly + 22), radius=10, fill=color)
-        # Big label badges A / B
-        draw.text((x0 + pad + cw // 2, cy1 - 56), "A", font=font(60), fill=card_bg if scene_idx == 2 else fg, anchor="mm")
-        draw.text((x0 + pad + cw + gap + cw // 2, cy1 - 56), "B", font=font(60), fill=fg if scene_idx == 2 else card_bg, anchor="mm")
-    elif scene_idx == 4:
-        # Result: clean checkmark shield
-        r = 150
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent)
-        draw.line([(cx - 64, cy + 6), (cx - 16, cy + 56), (cx + 72, cy - 44)], fill=card_bg, width=22, joint="curve")
-    else:
-        # CTA: stacked arrow chevron badge
-        for offset in (-52, 0, 52):
-            draw.line(
-                [(cx - 90, cy + offset - 34), (cx, cy + offset + 32), (cx + 90, cy + offset - 34)],
-                fill=accent if offset == 52 else fg,
-                width=18,
-                joint="curve",
+        cy0, cy1 = y0 + 138, y1 - 68
+        active_left = scene_idx == 2
+
+        for idx_c, (side_x, label, is_act) in enumerate((
+            (x0 + pad, "A", active_left),
+            (x0 + pad + cw + gap, "B", not active_left),
+        )):
+            fill = (18, 34, 52, 240) if is_act else (11, 18, 32, 180)
+            bcol = (*accent, 220) if is_act else (148, 163, 184, 55)
+            d.rounded_rectangle((side_x, cy0, side_x + cw, cy1), radius=26, fill=fill, outline=bcol, width=3 if is_act else 2)
+            # Label badge
+            pill_col = (*accent, 255) if is_act else (51, 65, 85, 220)
+            pill_txt = (7, 13, 24, 255) if is_act else (*fg, 220)
+            d.rounded_rectangle((side_x + 28, cy0 + 28, side_x + 114, cy0 + 82), radius=16, fill=pill_col)
+            d.text((side_x + 71, cy0 + 55), f"DATA {label}", font=mono_font(20), fill=pill_txt, anchor="mm")
+            # Visual data bars inside card
+            bars = [0.85, 0.72, 0.92] if idx_c == 0 else [0.32, 0.18, 0.28]
+            for k, ratio in enumerate(bars):
+                ly = cy0 + 146 + k * 64
+                max_bw = cw - 56
+                d.rounded_rectangle((side_x + 28, ly, side_x + 28 + max_bw, ly + 24), radius=12, fill=(30, 41, 59, 200))
+                fill_b = (*accent, 245) if is_act else (*accent2, 195)
+                d.rounded_rectangle((side_x + 28, ly, side_x + 28 + int(max_bw * ratio), ly + 24), radius=12, fill=fill_b)
+            # Status line
+            d.text(
+                (side_x + 28, cy1 - 46),
+                "TERUJI" if is_act else "PEMBANDING",
+                font=mono_font(20),
+                fill=(*(accent if is_act else muted), 235),
+                anchor="lm",
             )
 
+    elif scene_idx == 4:
+        # Result: radial glow checkmark shield + 3 crisp status chips
+        glow = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.ellipse((cx - 140, y0 + 145, cx + 140, y0 + 425), fill=(*accent, 88))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=38))
+        base_rgba = Image.alpha_composite(base_rgba, glow)
 
-def _draw_scene_image(base_img, draw, box, scene_image_path, accent, tag_bg, tag_fg):
-    """Paste user-provided proof screenshot / image cleanly inside the rounded visual frame."""
-    from PIL import Image, ImageOps
-    x0, y0, x1, y1 = box
-    w, h = x1 - x0, y1 - y0
-    img = Image.open(scene_image_path).convert("RGB")
-    fitted = ImageOps.fit(img, (w, h), method=Image.Resampling.LANCZOS)
-    mask = Image.new("L", (w, h), 0)
-    from PIL import ImageDraw
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w, h), radius=34, fill=255)
-    base_img.paste(fitted, (x0, y0), mask)
-    draw.rounded_rectangle(box, radius=34, outline=accent, width=6)
-    # Small evidence pill inside top-left of screenshot
-    pill = (x0 + 26, y0 + 26, x0 + 265, y0 + 78)
-    draw.rounded_rectangle(pill, radius=20, fill=tag_bg)
-    draw.text((x0 + 145, y0 + 52), "BUKTI / DEMO", font=font(24), fill=tag_fg, anchor="mm")
+        sh_cy = y0 + 285
+        d.ellipse((cx - 102, sh_cy - 102, cx + 102, sh_cy + 102), fill=(*accent, 42), outline=(*accent, 220), width=5)
+        d.ellipse((cx - 76, sh_cy - 76, cx + 76, sh_cy + 76), fill=(*accent, 255))
+        d.line([(cx - 34, sh_cy + 4), (cx - 8, sh_cy + 30), (cx + 38, sh_cy - 24)], fill=(7, 13, 24, 255), width=14, joint="curve")
+
+        # Horizontal metric pill bar below checkmark
+        bar_w = int((w - 150) / 3) - 12
+        for j, txt in enumerate(("BUKTI OK", "VERIFIKASI", "JUJUR")):
+            bx = x0 + 75 + j * (bar_w + 18)
+            by = y1 - 124
+            d.rounded_rectangle((bx, by, bx + bar_w, by + 62), radius=20, fill=(22, 36, 54, 220), outline=(*accent2, 120), width=2)
+            d.text((bx + bar_w // 2, by + 31), txt, font=mono_font(20), fill=(*fg, 235), anchor="mm")
+
+    else:
+        # CTA: bold luminous action emblem
+        glow = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.ellipse((cx - 150, cy - 115, cx + 150, cy + 165), fill=(*accent, 85))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=40))
+        base_rgba = Image.alpha_composite(base_rgba, glow)
+
+        for k, (dy, alpha) in enumerate(((-64, 110), (-8, 175), (48, 255))):
+            d.line(
+                [(cx - 94, cy + dy - 26), (cx, cy + dy + 34), (cx + 94, cy + dy - 26)],
+                fill=(*(accent if k == 2 else fg), alpha),
+                width=14,
+                joint="curve",
+            )
+        d.rounded_rectangle((cx - 170, y1 - 122, cx + 170, y1 - 56), radius=33, fill=(*accent, 255))
+        d.text((cx, y1 - 89), "SIMPAN TIPS INI", font=font(28), fill=(8, 14, 24, 255), anchor="mm")
+
+    return Image.alpha_composite(base_rgba, ov)
+
+
+def _draw_scene_image(base_rgba, box, scene_image_path, accent):
+    """Frame a user-provided proof screenshot inside a sleek glass bezel with drop shadow."""
+    from PIL import Image, ImageDraw, ImageOps
+
+    base_rgba = _glass_panel(
+        base_rgba,
+        box,
+        radius=36,
+        fill_rgba=(13, 21, 37, 220),
+        border_rgba=(*accent, 145),
+        border_w=4,
+        glow_rgba=(0, 0, 0, 145),
+    )
+    x0, y0, x1, y1 = [int(v) for v in box]
+    pad = 14
+    ix0, iy0, ix1, iy1 = x0 + pad, y0 + pad, x1 - pad, y1 - pad
+    iw, ih = ix1 - ix0, iy1 - iy0
+
+    img = Image.open(scene_image_path).convert("RGBA")
+    fitted = ImageOps.fit(img, (iw, ih), method=Image.Resampling.LANCZOS)
+    mask = Image.new("L", (iw, ih), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, iw, ih), radius=24, fill=255)
+    base_rgba.paste(fitted, (ix0, iy0), mask)
+
+    ov = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle((ix0 + 22, iy0 + 22, ix0 + 240, iy0 + 74), radius=26, fill=(7, 13, 24, 215), outline=(*accent, 210), width=2)
+    od.text((ix0 + 131, iy0 + 48), "BUKTI NYATA", font=mono_font(22), fill=(244, 248, 255, 255), anchor="mm")
+    return Image.alpha_composite(base_rgba, ov)
 
 
 def render_frame(
@@ -252,155 +413,191 @@ def render_frame(
     scene_image_path=None,
     burn_captions=True,
 ):
-    """Render one vertical Shorts frame using Pillow (tropical editorial aesthetic)."""
+    """Render one crisp 1080x1920 vertical Shorts frame in Studio Malam aesthetic."""
     from PIL import Image, ImageDraw
 
     W, H = size
-    sx = W / 1080.0
-    sy = H / 1920.0
-    bg, fg, accent, card_bg, tag_bg, tag_fg = PALETTES[scene_idx % len(PALETTES)]
+    sx, sy = W / 1080.0, H / 1920.0
+    base_rgb, glow1, glow2, accent, accent2, fg, muted = STUDIO_PALETTES[scene_idx % len(STUDIO_PALETTES)]
     total = len(v["lines"])
     brand = str(v.get("brand", "Sin Studio 21"))[:26]
     series = str(v.get("series", "TIPS IT")).upper()[:22]
 
-    im = Image.new("RGB", (W, H), bg)
-    d = ImageDraw.Draw(im)
+    # Always compose at 1080x1920 for razor-sharp antialiasing & typography, resize only if 720p requested
+    CW, CH = 1080, 1920
+    canvas = _studio_backdrop((CW, CH), base_rgb, glow1, glow2)
+    ov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
 
-    # Subtle decorative tropical leaves / corner arcs for depth
-    d.ellipse((int(-200 * sx), int(-220 * sy), int(340 * sx), int(280 * sy)), fill=card_bg)
-    d.ellipse((int(W - 260 * sx), int(H - 310 * sy), int(W + 220 * sx), int(H + 170 * sy)), fill=card_bg)
+    pad = 72
+    # Header brand badge
+    d.rounded_rectangle((pad, 96, pad + 62, 158), radius=16, fill=(*accent, 255))
+    d.text((pad + 31, 127), "S", font=font(36), fill=(7, 13, 24, 255), anchor="mm")
+    d.text((pad + 80, 127), brand, font=font(34), fill=(*fg, 255), anchor="lm")
 
-    # Top header bar
-    pad = int(76 * sx)
-    d.rounded_rectangle((pad, int(102 * sy), pad + int(62 * sx), int(164 * sy)), radius=int(16 * sx), fill=accent)
-    for j in range(3):
-        lx = pad + int((16 + j * 14) * sx)
-        d.line((lx, int(146 * sy) - int(j * 6 * sy), lx, int(122 * sy) + int(j * 2 * sy)), fill=tag_fg, width=max(3, int(7 * sx)))
-    d.text((pad + int(82 * sx), int(133 * sy)), brand, font=font(max(18, int(34 * sx))), fill=fg, anchor="lm")
-    d.text((W - pad, int(133 * sy)), f"{scene_idx + 1:02d} / {total:02d}", font=font(max(18, int(30 * sx))), fill=accent, anchor="rm")
-    d.line((pad, int(196 * sy), W - pad, int(196 * sy)), fill=accent, width=max(2, int(3 * sx)))
+    # Right scene pill
+    d.rounded_rectangle((CW - pad - 154, 100, CW - pad, 154), radius=27, fill=(15, 23, 42, 195), outline=(*accent, 140), width=2)
+    d.text((CW - pad - 77, 127), f"{scene_idx + 1:02d} / {total:02d}", font=mono_font(26), fill=(*accent, 255), anchor="mm")
 
-    # Scene role badge
+    # Scene role pill
     role_label = SCENE_ROLE_LABELS[scene_idx] if scene_idx < len(SCENE_ROLE_LABELS) else f"ADEGAN {scene_idx + 1}"
     badge_text = f"{series}  ·  {role_label}"
-    badge_font = font(max(16, int(25 * sx)))
-    tw = d.textlength(badge_text, font=badge_font)
-    badge_box = (pad, int(236 * sy), min(W - pad, int(pad + tw + 46 * sx)), int(294 * sy))
-    d.rounded_rectangle(badge_box, radius=int(24 * sx), fill=tag_bg)
-    d.text((pad + int(23 * sx), int(265 * sy)), badge_text, font=badge_font, fill=tag_fg, anchor="lm")
+    bf = mono_font(24)
+    tw = d.textlength(badge_text, font=bf)
+    d.rounded_rectangle((pad, 210, min(CW - pad, int(pad + tw + 52)), 266), radius=28, fill=(*accent, 34), outline=(*accent, 185), width=2)
+    d.text((pad + 26, 238), badge_text, font=bf, fill=(*accent, 255), anchor="lm")
+    canvas = Image.alpha_composite(canvas, ov)
 
-    # Visual area (upper-middle)
-    visual_box = (pad, int(338 * sy), W - pad, int(1010 * sy))
+    # Upper-middle visual card
+    visual_box = (pad, 314, CW - pad, 1018)
     drawn_img = False
     if scene_image_path and Path(scene_image_path).is_file():
         try:
-            _draw_scene_image(im, d, visual_box, scene_image_path, accent, tag_bg, tag_fg)
+            canvas = _draw_scene_image(canvas, visual_box, scene_image_path, accent)
             drawn_img = True
         except Exception:
             drawn_img = False
     if not drawn_img:
-        if W == 1080 and H == 1920:
-            _draw_motif(d, visual_box, scene_idx, fg, accent, card_bg)
-        else:
-            # Render motif cleanly at canonical 1080x1920 crop ratio and resize for 720p
-            tmp = Image.new("RGB", (1080, 1920), bg)
-            td = ImageDraw.Draw(tmp)
-            _draw_motif(td, (76, 338, 1004, 1010), scene_idx, fg, accent, card_bg)
-            patch = tmp.crop((76, 338, 1004, 1010)).resize((visual_box[2] - visual_box[0], visual_box[3] - visual_box[1]), Image.Resampling.LANCZOS)
-            im.paste(patch, (visual_box[0], visual_box[1]))
+        canvas = _draw_studio_visual(canvas, visual_box, scene_idx, accent, accent2, fg, muted)
 
-    # Caption / text area (Shorts safe zone: stays above bottom 22% UI)
+    # Frosted dark-glass Shorts caption capsule (stays safely above YouTube bottom UI)
     text_to_show = caption_chunk if caption_chunk is not None else v["lines"][scene_idx]
     if burn_captions:
-        box_y0 = int(1078 * sy)
-        box_y1 = int(1548 * sy)
-        cap_bg = "#0f241c" if bg.startswith("#f") or bg.startswith("#e") else "#fdfaf2"
-        cap_fg = "#fdfaf2" if cap_bg == "#0f241c" else "#153328"
-        d.rounded_rectangle((pad, box_y0, W - pad, box_y1), radius=int(32 * sx), fill=cap_bg, outline=accent, width=max(2, int(4 * sx)))
-        inner_pad = int(48 * sx)
-        max_w = (W - 2 * pad) - 2 * inner_pad
-        max_h = (box_y1 - box_y0) - int(72 * sy)
-        lines, f = wrap_lines(
-            d,
-            text_to_show,
-            max_w,
-            max_h,
-            start_size=max(28, int(74 * sx)),
-            min_size=max(18, int(30 * sx)),
-            line_spacing=1.28,
+        cap_box = (pad, 1094, CW - pad, 1528)
+        canvas = _glass_panel(
+            canvas,
+            cap_box,
+            radius=34,
+            fill_rgba=(8, 14, 26, 214),
+            border_rgba=(255, 255, 255, 52),
+            border_w=2,
+            glow_rgba=(0, 0, 0, 125),
         )
-        total_text_h = len(lines) * f.size * 1.28
-        top = box_y0 + (box_y1 - box_y0 - total_text_h) / 2
+        cov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cov)
+        # Subtle top accent indicator line centered inside capsule
+        cd.rounded_rectangle((CW // 2 - 44, 1120, CW // 2 + 44, 1128), radius=4, fill=(*accent, 230))
+        max_w = (CW - 2 * pad) - 96
+        max_h = (1528 - 1094) - 108
+        lines, f = wrap_lines(cd, text_to_show, max_w, max_h, start_size=72, min_size=34, line_spacing=1.26)
+        total_text_h = len(lines) * f.size * 1.26
+        top = 1094 + (1528 - 1094 - total_text_h) / 2 - 2
         for j, line in enumerate(lines):
-            d.text((W // 2, top + j * f.size * 1.28), line, font=f, anchor="mt", fill=cap_fg)
+            cd.text(
+                (CW // 2, top + j * f.size * 1.26),
+                line,
+                font=f,
+                anchor="mt",
+                fill=(248, 251, 255, 255),
+                stroke_width=3,
+                stroke_fill=(5, 9, 18, 230),
+            )
         if chunk_total > 1:
-            dot_gap = int(20 * sx)
-            start_dx = W // 2 - ((chunk_total - 1) * dot_gap) // 2
-            dy = box_y1 - int(26 * sy)
+            dot_gap = 22
+            start_dx = CW // 2 - ((chunk_total - 1) * dot_gap) // 2
+            dy = 1492
             for k in range(chunk_total):
-                r = int((7 if k == chunk_idx else 5) * sx)
-                d.ellipse((start_dx + k * dot_gap - r, dy - r, start_dx + k * dot_gap + r, dy + r), fill=accent if k == chunk_idx else "#99aa9f")
+                r = 8 if k == chunk_idx else 5
+                cd.ellipse(
+                    (start_dx + k * dot_gap - r, dy - r, start_dx + k * dot_gap + r, dy + r),
+                    fill=(*accent, 255) if k == chunk_idx else (148, 163, 184, 110),
+                )
+        canvas = Image.alpha_composite(canvas, cov)
 
-    # Progress bar along bottom safe edge (above Shorts title overlay)
-    bar_y = int(1622 * sy)
-    bar_gap = int(12 * sx)
-    usable_w = W - 2 * pad - bar_gap * (total - 1)
+    # Bottom segmented progress indicator
+    pov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(pov)
+    bar_y = 1612
+    bar_gap = 12
+    usable_w = CW - 2 * pad - bar_gap * (total - 1)
     seg_w = max(8, usable_w // total)
     for j in range(total):
         bx = pad + j * (seg_w + bar_gap)
-        color = accent if j <= scene_idx else card_bg
-        d.rounded_rectangle((bx, bar_y, bx + seg_w, bar_y + int(14 * sy)), radius=int(7 * sy), fill=color)
+        col = (*accent, 245) if j <= scene_idx else (148, 163, 184, 52)
+        pd.rounded_rectangle((bx, bar_y, bx + seg_w, bar_y + 12), radius=6, fill=col)
+    pd.text((CW // 2, 1656), "Simpan & ikuti untuk tips IT berbasis bukti", font=font(24, bold=False), fill=(*muted, 230), anchor="mt")
+    canvas = Image.alpha_composite(canvas, pov)
 
-    d.text((W // 2, int(1668 * sy)), "Simpan & ikuti untuk tips IT praktis", font=font(max(14, int(24 * sx)), bold=False), fill=fg, anchor="mt")
-    return im
+    out_rgb = canvas.convert("RGB")
+    if (W, H) != (CW, CH):
+        out_rgb = out_rgb.resize((W, H), Image.Resampling.LANCZOS)
+    return out_rgb
 
 
 def render_cover(v, size=(1080, 1920), scene_image_path=None):
-    """Create a bold high-contrast thumbnail/cover PNG."""
-    from PIL import Image, ImageDraw
-    W, H = size
-    sx = W / 1080.0
-    sy = H / 1920.0
-    bg, fg, accent, card_bg, tag_bg, tag_fg = "#153328", "#fdfaf2", "#e8b84b", "#1e4637", "#c85a32", "#fdfaf2"
-    im = Image.new("RGB", (W, H), bg)
-    d = ImageDraw.Draw(im)
+    """Create a sleek high-contrast studio thumbnail/cover PNG."""
+    from PIL import Image, ImageDraw, ImageFilter
 
-    d.ellipse((int(-180 * sx), int(220 * sy), int(560 * sx), int(960 * sy)), fill=card_bg)
-    d.ellipse((int(580 * sx), int(1120 * sy), int(1280 * sx), int(1820 * sy)), fill="#205540")
+    CW, CH = 1080, 1920
+    canvas = _studio_backdrop((CW, CH), (7, 13, 24), (14, 165, 233, 120), (16, 185, 129, 98))
+    accent = (34, 211, 238)
+    accent2 = (16, 185, 129)
+    pad = 84
 
-    pad = int(84 * sx)
+    # Soft title backlight
+    glow = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((120, 620, 960, 1340), fill=(59, 130, 246, 72))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=60))
+    canvas = Image.alpha_composite(canvas, glow)
+
+    ov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+
+    # Series pill
     series = str(v.get("series", "TIPS IT INDONESIA")).upper()[:24]
-    d.rounded_rectangle((pad, int(180 * sy), W - pad, int(268 * sy)), radius=int(44 * sx), fill=tag_bg)
-    d.text((W // 2, int(224 * sy)), series, font=font(max(20, int(36 * sx))), fill=tag_fg, anchor="mm")
+    sf = mono_font(30)
+    sw = d.textlength(series, font=sf)
+    px0 = int((CW - sw) / 2 - 42)
+    px1 = int((CW + sw) / 2 + 42)
+    d.rounded_rectangle((px0, 210, px1, 286), radius=38, fill=(*accent, 38), outline=(*accent, 220), width=3)
+    d.text((CW // 2, 248), series, font=sf, fill=(*accent, 255), anchor="mm")
+    canvas = Image.alpha_composite(canvas, ov)
 
     if scene_image_path and Path(scene_image_path).is_file():
         try:
-            _draw_scene_image(im, d, (pad, int(330 * sy), W - pad, int(860 * sy)), scene_image_path, accent, accent, bg)
-            title_y0, title_y1 = int(910 * sy), int(1510 * sy)
+            canvas = _draw_scene_image(canvas, (pad, 344, CW - pad, 868), scene_image_path, accent)
+            title_y0, title_y1 = 916, 1480
         except Exception:
-            title_y0, title_y1 = int(380 * sy), int(1380 * sy)
+            title_y0, title_y1 = 440, 1360
     else:
-        title_y0, title_y1 = int(420 * sy), int(1360 * sy)
+        title_y0, title_y1 = 440, 1360
 
+    tov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tov)
     title_text = str(v.get("title") or (v["lines"][0] if v.get("lines") else "Sin Studio 21")).strip()
-    lines, f = wrap_lines(
-        d,
-        title_text,
-        W - 2 * pad,
-        title_y1 - title_y0,
-        start_size=max(36, int(104 * sx)),
-        min_size=max(26, int(44 * sx)),
-        line_spacing=1.22,
-    )
-    th = len(lines) * f.size * 1.22
+    lines, f = wrap_lines(td, title_text, CW - 2 * pad, title_y1 - title_y0, start_size=104, min_size=46, line_spacing=1.2)
+    th = len(lines) * f.size * 1.2
     top = title_y0 + (title_y1 - title_y0 - th) / 2
     for j, line in enumerate(lines):
-        d.text((W // 2, top + j * f.size * 1.22), line, font=f, fill=fg, anchor="mt")
+        td.text(
+            (CW // 2, top + j * f.size * 1.2),
+            line,
+            font=f,
+            fill=(248, 251, 255, 255),
+            anchor="mt",
+            stroke_width=4,
+            stroke_fill=(5, 9, 18, 220),
+        )
+    canvas = Image.alpha_composite(canvas, tov)
 
-    # Bottom accent callout bar
-    d.rounded_rectangle((pad, int(1560 * sy), W - pad, int(1690 * sy)), radius=int(28 * sx), fill=accent)
-    d.text((W // 2, int(1625 * sy)), str(v.get("brand", "Sin Studio 21"))[:26], font=font(max(22, int(44 * sx))), fill=bg, anchor="mm")
-    return im
+    # Bottom studio bar
+    canvas = _glass_panel(
+        canvas,
+        (pad, 1546, CW - pad, 1676),
+        radius=34,
+        fill_rgba=(15, 23, 42, 220),
+        border_rgba=(*accent2, 165),
+        border_w=3,
+    )
+    bov = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bov)
+    bd.text((CW // 2, 1611), str(v.get("brand", "Sin Studio 21"))[:26], font=font(42), fill=(244, 248, 255, 255), anchor="mm")
+    canvas = Image.alpha_composite(canvas, bov)
+
+    out_rgb = canvas.convert("RGB")
+    if size != (CW, CH):
+        out_rgb = out_rgb.resize(size, Image.Resampling.LANCZOS)
+    return out_rgb
 
 
 def card(v, i):
@@ -417,26 +614,8 @@ def srt_time(n):
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
 
-def _build_silence_mp3(exe, out_path, seconds):
-    subprocess.run(
-        [
-            exe, "-v", "error", "-y", "-nostdin",
-            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-            "-t", f"{max(0.1, seconds):.3f}",
-            "-c:a", "libmp3lame", "-q:a", "5",
-            str(out_path),
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=True,
-        timeout=30,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-
-
 def _concat_scene_audio(exe, wd, voice_files, pad_sec=0.25):
     """Concatenate per-scene MP3s with short natural pauses into a single WAV track."""
-    # Convert each clip to uniform PCM WAV + trailing silence so concat never glitches
     wav_parts = []
     durations = []
     for i, (mp3_path, raw_dur) in enumerate(voice_files):
@@ -459,10 +638,7 @@ def _concat_scene_audio(exe, wd, voice_files, pad_sec=0.25):
         )
         wav_parts.append(wav_out)
     list_file = wd / "audio_list.txt"
-    list_file.write_text(
-        "\n".join(f"file {p.name}" for p in wav_parts) + "\n",
-        encoding="ascii",
-    )
+    list_file.write_text("\n".join(f"file {p.name}" for p in wav_parts) + "\n", encoding="ascii")
     merged = wd / "voice_merged.wav"
     subprocess.run(
         [exe, "-v", "error", "-y", "-nostdin", "-f", "concat", "-safe", "1", "-i", str(list_file), "-c", "copy", str(merged)],
@@ -476,19 +652,7 @@ def _concat_scene_audio(exe, wd, voice_files, pad_sec=0.25):
 
 
 def render(v, path, audio="", progress_cb=None):
-    """Render vertical MP4 + cover PNG + 6-cue SRT synced to actual voiceover duration.
-
-    Supports:
-      - v['voice_files']: list of (mp3_path, duration_sec) per scene
-      - v['audio_path']: single user-uploaded MP3/WAV path
-      - audio: legacy base64-encoded MP3 string
-      - fallback: silent AAC track so MP4 always contains valid audio
-      - v['bgm_path']: optional looping background music with gentle volume & fade-out
-      - v['scene_images']: dict mapping 'S1'..'S6' -> local image path
-      - v['burn_captions']: bool (default True)
-      - v['motion']: bool (default False; subtle zoom when True)
-      - v['resolution']: '1080p' (default) or '720p'
-    """
+    """Render vertical MP4 + cover PNG + 6-cue SRT synced to actual voiceover duration."""
     exe = ffmpeg()
     lines = list(v["lines"])
     count = len(lines)
@@ -540,14 +704,13 @@ def render(v, path, audio="", progress_cb=None):
             total_w = sum(weights)
             scene_durations = [duration * w / total_w for w in weights]
 
-        # Snap scene boundaries to frame grid
         points = [0.0]
         for dur in scene_durations:
             points.append(round((points[-1] + max(1.0, dur)) * fps) / fps)
         total_duration = points[-1]
 
         if progress_cb:
-            progress_cb(50, "Menggambar bingkai video & takarir…")
+            progress_cb(50, "Menggambar bingkai studio & takarir…")
 
         srt_text = ""
         concat_lines = ["ffconcat version 1.0"]
@@ -581,7 +744,6 @@ def render(v, path, audio="", progress_cb=None):
         concat_lines.append(f"file {last_frame_name}")
         (wd / "list.txt").write_text("\n".join(concat_lines) + "\n", encoding="ascii")
 
-        # Dedicated cover thumbnail PNG
         cover_img = scene_images.get("S1")
         cover_path = wd / "cover.png"
         render_cover(v, size=size, scene_image_path=cover_img).save(cover_path)
@@ -598,12 +760,10 @@ def render(v, path, audio="", progress_cb=None):
         if bgm_path is not None:
             args += ["-stream_loop", "-1", "-i", str(bgm_path)]
 
-        # Subtle Ken Burns scale pulse or crisp static scaling
         if use_motion:
-            # Fast smooth subtle zoom via scale+crop driven by frame time (much faster than zoompan on 1080p)
             vf = (
                 f"fps={fps},format=yuv420p,"
-                f"scale=w='iw*(1+0.025*(0.5-0.5*cos(2*PI*t/6)))':h=-2:eval=frame,"
+                f"scale=w='iw*(1+0.024*(0.5-0.5*cos(2*PI*t/6)))':h=-2:eval=frame,"
                 f"crop={size[0]}:{size[1]}"
             )
         else:

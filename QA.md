@@ -16,12 +16,17 @@
   - Streaming HTTP *Range request* (status `206`) dan perlindungan *path traversal* (`404`).
   - Cadangan SQLite (`create_backup`) yang valid.
 - Pemeriksaan sintaks JavaScript (`node --check dashboard.js planning.js distribution.js`): lulus.
-- Uji render nyata **1080×1920 @ 30 fps** dengan audio narasi, BGM, takarir tertanam, dan gerak zoom halus: berhasil dalam **11,28 detik** (1,68 MB untuk 15 detik); frame dan cover PNG diperiksa secara visual.
-- Uji browser dashboard (desktop 1280×800 dan ponsel 390×844): tema Kantor Tropis tampil rapi tanpa limpahan horizontal; navigasi semua menu berfungsi; drawer ponsel & tombol tutup ditambahkan; favicon inline SVG ditambahkan agar bebas error 404.
+- **Perombakan visual Studio Malam & Kantor Tropis (dual-theme):**
+  - `media.py`: render nyata **1080×1920 @ 30 fps** dengan latar *ambient glow* (`GaussianBlur`), panel kaca *macOS window* (waveform, benchmark `DATA A` vs `DATA B`), kapsul takarir *frosted glass* ber-`stroke_width`, BGM, dan gerak zoom halus berhasil dalam **14,09 detik** (1,64 MB untuk 12 detik). Frame S1, S4, dan cover PNG diperiksa secara visual.
+  - Dashboard (`dashboard.html`, `dashboard.css`, `dashboard.js`): semua ikon memakai sprite SVG Lucide (offline-safe), dual theme (`Studio Malam` default gelap + `Kantor Tropis` terang 1 klik), pencarian global `Ctrl+K`, 4 kartu KPI dengan *sparkline*, grafik area SVG, checklist karya, progres semua karya, kalender mini interaktif, timer fokus 25 menit, 10 kartu alat/agen AI, dan blok Mulai Cepat.
+  - Uji browser desktop (`1440×900`, tema gelap & terang) dan ponsel (`390×844`): **0px limpahan horizontal**, drawer & tombol tutup (`×`) berfungsi, dan polish responsif telah diterapkan pada sticky sidebar, tinggi kartu alat, dan susunan label KPI mobile.
+  - Verifikasi langsung HTTP loopback via `curl`: `/dashboard` (`200`), `/api/state` (`200`), `/media/IT-001-v1.mp4?v=4` dengan `Range: bytes=0-31` (`206`).
 
 ## Belum terverifikasi di lingkungan ini
 
-- Sintesis suara langsung ke server Microsoft (`edge-tts`): panggilan keluar tidak tersambung dari sandbox ini; pesan error di `tts.py` sudah diperjelas agar menampilkan nama exception serta opsi unggah rekaman sendiri tetap berfungsi penuh. Perlu diuji ulang di laptop Windows dengan koneksi internet normal.
+- Google Fonts (`Plus Jakarta Sans` & `JetBrains Mono`) tidak dapat dijangkau dari sandbox offline ini; tampilan otomatis memakai font fallback sistem yang rapi.
+- Di browser sandbox terisolasi, beberapa permintaan polling/video menemui `403` dari pembatasan `Host` loopback (`curl` lokal menghasilkan `200`/`206`). Perlindungan `Host` tetap dipertahankan demi keamanan; perlu diuji sekali di browser laptop Windows Anda.
+- Sintesis suara langsung ke server Microsoft (`edge-tts`): panggilan keluar tidak tersambung dari sandbox ini; opsi unggah rekaman sendiri tetap berfungsi penuh.
 - Login OAuth & unggahan sungguhan ke YouTube Data API v3: diuji memakai respons tiruan; unggahan nyata memerlukan `client_secret.json` dan akun Google milik pemilik.
 - Panggilan langsung ke Meta Model API (Muse) / OpenAI / Gemini API: diuji dengan konfigurasi dan respons tiruan.
-- Skrip `.cmd` Windows (`Siapkan Studio.cmd`, `Mulai.cmd`, `Mulai Kantor Virtual.cmd`): belum dijalankan di Windows asli; kompatibilitas dipertahankan.
+- Skrip `.cmd` Windows (`Siapkan Studio.cmd`, `Mulai.cmd`, `Mulai Kantor Virtual.cmd`): belum dijalankan di Windows asli.
