@@ -4,6 +4,7 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import bridge
 import ideas
+import ai_ideas
 from media import render, available
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('SIN_DATA',ROOT/'Data'))
@@ -14,6 +15,7 @@ HOST=f'127.0.0.1:{PORT}'
 TOKEN=secrets.token_urlsafe(24)
 LOCK=threading.RLock()
 RENDERING=threading.Event()
+GENERATION_LOCK=threading.Lock()
 SCRIPT='Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh? Pada data latihan, ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. Keduanya menggunakan DEFLATE tingkat 6. Hasil ini berlaku untuk data yang diuji.'
 PROOF='Dua CSV masing-masing 220.021 byte. ZIP A acak 20.078 byte dan ZIP B terurut 1.121 byte. DEFLATE tingkat 6.'
 @contextmanager
@@ -37,6 +39,7 @@ def initialize():
   c.execute('CREATE TABLE IF NOT EXISTS studio_settings(id INTEGER PRIMARY KEY,active_work INTEGER NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS idea_batches(id INTEGER PRIMARY KEY,options TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS idea_selections(batch INTEGER NOT NULL,slot INTEGER NOT NULL,work_id INTEGER NOT NULL,PRIMARY KEY(batch,slot))')
+  c.execute('CREATE TABLE IF NOT EXISTS idea_batch_meta(batch INTEGER PRIMARY KEY,source TEXT NOT NULL)')
   c.execute('INSERT OR IGNORE INTO studio_settings VALUES(1,1)')
   c.execute('INSERT OR IGNORE INTO idea_batches VALUES(1,?)',(json.dumps(ideas.options(1),ensure_ascii=False),))
   if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
@@ -74,7 +77,10 @@ def get_state(work_id=None):
   w['works']=[dict(x) for x in c.execute('SELECT id,code,title,stage FROM work ORDER BY id DESC')]
   batch=c.execute('SELECT * FROM idea_batches ORDER BY id DESC LIMIT 1').fetchone()
   selected={r['slot']:r['work_id'] for r in c.execute('SELECT slot,work_id FROM idea_selections WHERE batch=?',(batch['id'],))}
-  w['planning']={'batch':batch['id'],'options':[dict(x,slot=i,work_id=selected.get(i)) for i,x in enumerate(json.loads(batch['options']))]}
+  meta=c.execute('SELECT source FROM idea_batch_meta WHERE batch=?',(batch['id'],)).fetchone()
+  w['planning']={'batch':batch['id'],'source':meta['source'] if meta else 'Kurasi lokal',
+                 'options':[dict(x,slot=i,work_id=selected.get(i)) for i,x in enumerate(json.loads(batch['options']))]}
+  w['ai']={'enabled':ai_ideas.configuration()['enabled'],'prompt':ai_ideas.prompt()}
   return w
 def media_path(version=1,code='IT-001'):
  return DATA/'media'/f'{code}-v{version}.mp4'
@@ -86,7 +92,24 @@ def render_work(w):
  render(dict(brand='Sin Studio 21',lines=parts,seconds=28),out)
  return out
 class Conflict(Exception):pass
-def act(d):
+def generate_batch(d):
+ if not isinstance(d.get('request_id'),str) or not 8<=len(d['request_id'])<=80:raise ValueError('Permintaan tidak valid.')
+ if d.get('confirm_cost') is not True:raise ValueError('Konfirmasi biaya API diperlukan.')
+ if not GENERATION_LOCK.acquire(blocking=False):raise Conflict('Riset API lain sedang berjalan.')
+ try:
+  with conn() as c:
+   old=c.execute('SELECT body,result FROM requests WHERE request_id=?',(d['request_id'],)).fetchone()
+   if old:
+    if old['body']!=json.dumps(d,sort_keys=True,ensure_ascii=False):raise Conflict('ID permintaan sudah dipakai.')
+    return json.loads(old['result'])
+   w=c.execute('SELECT * FROM work WHERE id=?',(active_id(c),)).fetchone()
+   if d.get('work_id')!=w['id'] or d.get('revision')!=w['revision'] or d.get('version')!=w['current_version']:
+    raise Conflict('Karya aktif berubah. Muat ulang.')
+  generated=ai_ideas.generate(d.get('focus'))
+  return act(d,generated=generated)
+ finally:GENERATION_LOCK.release()
+def act(d,generated=None):
+ if isinstance(d,dict) and d.get('op')=='generate_ideas' and generated is None:return generate_batch(d)
  if not isinstance(d,dict) or not isinstance(d.get('request_id'),str) or not 8<=len(d['request_id'])<=80:raise ValueError('Permintaan tidak valid.')
  with LOCK,conn() as c:
   c.execute('BEGIN IMMEDIATE')
@@ -100,7 +123,14 @@ def act(d):
   if d.get('work_id',wid)!=wid:raise Conflict('Karya aktif berubah. Muat ulang sebelum melanjutkan.')
   if d.get('revision')!=w['revision'] or d.get('version')!=w['current_version']:raise Conflict('Versi telah berubah. Muat ulang dan periksa versi terbaru.')
   op=d.get('op')
-  if op=='next_ideas':
+  if op in ('import_ideas','generate_ideas'):
+   options=generated if op=='generate_ideas' else ai_ideas.validate(d.get('payload'))
+   if options is None:raise ValueError('Hasil riset kosong.')
+   batch=c.execute('SELECT MAX(id)+1 FROM idea_batches').fetchone()[0]
+   c.execute('INSERT INTO idea_batches VALUES(?,?)',(batch,json.dumps(options,ensure_ascii=False)))
+   source='OpenAI + pencarian web' if op=='generate_ideas' else 'Impor manual'
+   c.execute('INSERT INTO idea_batch_meta VALUES(?,?)',(batch,source))
+  elif op=='next_ideas':
    batch=c.execute('SELECT MAX(id)+1 FROM idea_batches').fetchone()[0]
    c.execute('INSERT INTO idea_batches VALUES(?,?)',(batch,json.dumps(ideas.options(batch),ensure_ascii=False)))
   elif op=='select_idea':
@@ -222,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
   if self.path!='/api/action' or self.headers.get('Host')!=HOST or self.headers.get('Origin')!='http://'+HOST or self.headers.get('X-Sin-Token')!=TOKEN or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if not 0<n<=12000:raise ValueError('Ukuran permintaan tidak valid.')
+   if not 0<n<=100000:raise ValueError('Ukuran permintaan tidak valid.')
    self.reply(act(json.loads(self.rfile.read(n))))
   except Conflict as e:self.reply({'error':str(e)},409)
   except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
