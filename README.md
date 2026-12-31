@@ -6,7 +6,24 @@ Studio produksi konten lokal dengan dashboard, render kartu video, QC, kalender 
 
 Di dashboard **Hari ini**, tersedia lima ide kurasi lokal beserta sudut bahasan dan rencana verifikasinya. Pilih **Pilih ide** untuk membuat draf karya baru. Lengkapi naskah dan bukti di tahap revisi, lalu ajukan untuk ditinjau. Gunakan pemilih karya untuk kembali ke karya sebelumnya. **Tampilkan kelompok berikutnya** berputar melalui katalog 15 ide.
 
-Ide dan draf awal berasal dari templat lokal. Verifikasi sumber tetap dilakukan oleh editor. Sistem belum memanggil akun AI atau mengambil tren langsung.
+## Riset AI
+
+Di dashboard buka **Riset AI dan impor ide**. Isi fokus, salin prompt, lalu kirim ke akun AI pilihan Anda. Tempel hanya objek JSON hasilnya dan klik **Impor lima ide**. Jalur manual dapat dipakai dengan layanan AI apa pun yang menghasilkan JSON sesuai skema. Tautan dan catatan riset perlu diperiksa editor.
+
+OpenAI API bersifat opsional. ChatGPT Plus dan penagihan API dikelola terpisah. Lihat [panduan penagihan OpenAI](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). Permintaan API dan pencarian web dapat dikenai biaya.
+
+Untuk mengaktifkan API pada sesi PowerShell yang sama dengan server, gunakan konfigurasi berikut. Pilih model API yang mendukung Structured Outputs dan web search.
+
+```powershell
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'API key' -AsSecureString)).Password
+$env:SIN_OPENAI_MODEL = Read-Host 'Nama model API'
+$env:SIN_OPENAI_ENABLED = '1'
+.\Mulai.cmd
+```
+
+Kunci dibaca dari lingkungan proses dan tidak disimpan ke database studio. Jangan memasukkan kunci ke GitHub. Di dashboard, centang persetujuan biaya sebelum menjalankan riset. Hasil tetap memerlukan tinjauan editor. Jika permintaan gagal setelah dikirim, periksa penggunaan API sebelum mencoba kembali.
+
+Integrasi memakai [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) dan [web search](https://developers.openai.com/api/docs/guides/tools-web-search). Pengujian otomatis memakai respons API simulasi. Panggilan API langsung memerlukan konfigurasi dan kuota Anda.
 
 ## Menjalankan di Windows
 
@@ -20,7 +37,7 @@ Python diperlukan untuk studio dan Node.js untuk Agent Office. Render memerlukan
 
 ## Alur produksi
 
-Tinjau naskah IT-001, minta revisi bila perlu, lalu setujui versi yang benar. Dashboard menyediakan render enam adegan, QC per adegan, persetujuan paket, jadwal rencana, dan pencatatan metrik. Paket tersimpan di `Data/Siap unggah`. Jadwal bersifat lokal dan tidak mengunggah konten otomatis. Data utama berada di `Data/studio.sqlite`.
+Tinjau naskah karya aktif, minta revisi bila perlu, lalu setujui versi yang benar. Dashboard menyediakan render enam adegan, QC per adegan, persetujuan paket, jadwal rencana, dan pencatatan metrik. Paket tersimpan di `Data/Siap unggah`. Jadwal bersifat lokal dan tidak mengunggah konten otomatis. Data utama berada di `Data/studio.sqlite`.
 
 ## Kantor 3D
 
