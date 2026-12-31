@@ -6,6 +6,17 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
+  @unittest.skipUnless(__import__('shutil').which('node'),'Node.js diperlukan untuk uji Agent Office')
+  def test_office_state_transitions(self):
+   import subprocess,json
+   root=Path(__file__).resolve().parent/'agents_office_app'/'server'
+   code="""import {State} from %s; import {clean} from %s;
+   let s=new State();let data='';for await (const c of process.stdin) data+=c;
+   let out=[];for (const batch of JSON.parse(data)){for (const e of batch){const v=clean(e);if(v)s.apply(v)}
+   out.push([...s.agents.values()].filter(a=>a.need).map(a=>a.id).sort())}console.log(JSON.stringify(out));""" % (json.dumps((root/'state.mjs').as_uri()),json.dumps((root/'events.mjs').as_uri()))
+   batches=[bridge.snapshot(dict(code='IT-001',current_version=1,stage=stage)) for stage in ('review','revision','approved','rendered','ready')]
+   p=subprocess.run(['node','--input-type=module','-e',code],input=json.dumps(batches),text=True,capture_output=True,check=True)
+   self.assertEqual(json.loads(p.stdout),[['sin-studio-21-1'],['sin-studio-21-1'],['sin-studio-21-1'],['sin-studio-21-3'],['sin-studio-21-2']])
   def test_render_uses_approved_script(self):
    from unittest.mock import patch
    script='Satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas.'
@@ -42,10 +53,13 @@ class A1(unittest.TestCase):
    self.assertEqual(len([x for x in waiting if x['type']=='agent.arrive']),6)
    self.assertEqual(len([x for x in waiting if x['type']=='input.needed']),1)
    self.assertEqual(waiting[-1]['agent'],'sin-studio-21-1')
-   for stage in ('revision','approved'):
+   for stage,agent in [('revision','sin-studio-21-1'),('approved','sin-studio-21-1'),('rendered','sin-studio-21-3'),('ready','sin-studio-21-2')]:
     events=bridge.snapshot(dict(base,stage=stage))
-    self.assertFalse(any(x['type']=='input.needed' for x in events))
+    self.assertEqual([x['agent'] for x in events if x['type']=='input.needed'],[agent])
     self.assertTrue(any(x['type']=='input.cleared' for x in events))
+   scheduled=bridge.snapshot(dict(base,stage='ready',schedules=[dict(version=2)]))
+   self.assertFalse(any(x['type']=='input.needed' for x in scheduled))
+   self.assertEqual(bridge.render_event(base,'turn.start')[0]['type'],'turn.start')
   def test_metric_is_stored(self):
    w=s.get_state()
    s.act(dict(request_id='metric-test-1',revision=w['revision'],version=w['current_version'],op='metric',channel='YouTube Shorts',metric='tayangan',value=123,unit='count',observed_at='2099-01-01T12:00'))
