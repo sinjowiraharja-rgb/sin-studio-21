@@ -10,7 +10,7 @@ Untuk mengulang uji backend gunakan `python test_a1.py`. Uji menggunakan databas
 
 ## Agent Office
 
-Sumber Agent Office versi 1.20.0 digunakan dari folder lokal terpisah. Unduh repositori resmi dari https://github.com/iskandarputra/agents_office lalu letakkan di `agents_office_app` atau jalankan dari salinan lokal. Sin Studio 21 menyediakan bridge event untuk mengirim status editorial ke Agent Office. Aplikasi tersebut menggunakan Node.js dan menampilkan sesi agen coding yang aktif. Koneksi Codex dasar sudah dipasang pada konfigurasi Codex lokal. Sesi yang telah berjalan sebelum koneksi perlu dimulai ulang agar muncul. Codex mungkin meminta Anda memercayai hook `office-hook.mjs` melalui perintah `/hooks` pada sesi baru.
+Sumber [iskandarputra/agents_office](https://github.com/iskandarputra/agents_office) versi 1.20.0 ada di `agents_office_app`. Jalankan `Mulai Kantor Virtual.cmd` untuk membukanya. Aplikasi tersebut menggunakan Node.js dan menampilkan sesi agen coding yang aktif. Koneksi Codex dasar sudah dipasang pada konfigurasi Codex lokal. Sesi yang telah berjalan sebelum koneksi perlu dimulai ulang agar muncul. Codex mungkin meminta Anda memercayai hook `office-hook.mjs` melalui perintah `/hooks` pada sesi baru.
 
 Agent Office berjalan sendiri pada `http://127.0.0.1:4400/`. Tautan **Kantor agen nyata** tersedia pada halaman Hari ini. Data sesi Agent Office belum menjadi data karya editorial IT-001. Kantor tropis bawaan Sin Studio 21 tetap menjadi contoh alur editorial sampai integrasi kedua jenis data dirancang.
 
@@ -18,5 +18,5 @@ Sin Studio 21 kini mengirim event ringkas melalui antarmuka resmi Agent Office s
 
 Untuk melihat keduanya, jalankan `Mulai Kantor Virtual.cmd` terlebih dahulu dan `Mulai.cmd` sesudahnya. Bila Agent Office dimulai belakangan, status akan dikirim ulang dalam beberapa menit atau saat pekerjaan berikutnya berubah.
 
-Di Agent Office, pilih **Nara** lalu klik **Buka IT-001 di Sin Studio 21**. Tautan membuka halaman Hari ini pada server lokal. Keputusan revisi dan persetujuan dilakukan di halaman Sin Studio 21. Penyesuaian tautan Sin Studio 21 pada Agent Office dilakukan di salinan lokal. Periksa kembali penyesuaian tersebut setelah memperbarui Agent Office.
+Di Agent Office, pilih **Nara** lalu klik **Buka IT-001 di Sin Studio 21**. Tautan membuka halaman Hari ini pada server lokal. Keputusan revisi dan persetujuan dilakukan di halaman Sin Studio 21. Perubahan pada salinan lokal Agent Office terdapat di `site/index.html` dan `site/js/main.js`. Pembaruan dari repositori asal dapat menimpa dua perubahan itu, jadi periksa kembali tautannya setelah memperbarui Agent Office.
 
