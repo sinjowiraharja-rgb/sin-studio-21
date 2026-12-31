@@ -6,6 +6,21 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
+  def test_unverified_idea_cannot_advance(self):
+   w=s.get_state()
+   s.act(dict(op='select_idea',request_id='choose-unverified-1',work_id=w['id'],revision=w['revision'],
+              version=w['current_version'],batch=1,slot=0))
+   draft=s.get_state()
+   with self.assertRaisesRegex(ValueError,'Belum diverifikasi'):
+    s.act(dict(op='submit',request_id='submit-unverified-1',work_id=draft['id'],
+               revision=draft['revision'],version=draft['current_version'],script=draft['script'],proof=draft['proof']))
+   self.assertEqual(s.get_state()['stage'],'revision')
+   with s.conn() as c:
+    c.execute("UPDATE work SET stage='review' WHERE id=?",(draft['id'],))
+   review=s.get_state()
+   with self.assertRaisesRegex(ValueError,'Belum diverifikasi'):
+    s.act(dict(op='approve',request_id='approve-unverified-1',work_id=review['id'],
+               revision=review['revision'],version=review['current_version']))
   def test_ai_import_and_selection(self):
    import ai_ideas, json, uuid
    items=[dict(category='Data',title=f'Ide {i}',angle='Contoh pengujian lokal',
