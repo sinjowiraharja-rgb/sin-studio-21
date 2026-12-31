@@ -1,0 +1,10 @@
+Data/
+__pycache__/
+*.pyc
+*.sqlite
+*.sqlite-journal
+*.log
+temp/
+agents_office_app/.git/
+agents_office_app/node_modules/
+
