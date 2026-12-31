@@ -84,6 +84,9 @@ def get_state(work_id=None):
   return w
 def media_path(version=1,code='IT-001'):
  return DATA/'media'/f'{code}-v{version}.mp4'
+def require_verified_proof(proof):
+ if proof.strip().casefold().startswith('belum diverifikasi'):
+  raise ValueError('Ganti catatan Belum diverifikasi dengan hasil pemeriksaan dan sumber yang benar-benar Anda cek.')
 def render_work(w):
  if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
  if not available():raise ValueError('FFmpeg atau Pillow belum tersedia.')
@@ -164,12 +167,15 @@ def act(d,generated=None):
    if w['stage']!='revision':raise Conflict('Karya tidak dalam revisi.')
    script=str(d.get('script','')).strip();proof=str(d.get('proof','')).strip()
    if len(script.split())<6 or not proof or len(script)>5000 or len(proof)>3000:raise ValueError('Lengkapi naskah (minimal enam kata) dan bukti.')
+   require_verified_proof(proof)
    version=w['current_version']+1
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(?,?,?,?)',(wid,version,script,proof))
    c.execute("UPDATE work SET stage='review',current_version=?,revision=revision+1 WHERE id=?",(version,wid))
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(?,'submit',?,'Naskah diajukan kembali')",(wid,version))
   elif op=='approve':
    if w['stage']!='review':raise Conflict('Naskah tidak sedang menunggu tinjauan.')
+   proof=c.execute('SELECT proof FROM script_versions WHERE work_id=? AND version=?',(wid,w['current_version'])).fetchone()['proof']
+   require_verified_proof(proof)
    c.execute("INSERT INTO decisions(work_id,version,decision) VALUES(?,?,'setuju')",(wid,w['current_version']))
    c.execute("UPDATE work SET stage='approved',revision=revision+1 WHERE id=?",(wid,))
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(?,'approve',?,'Naskah disetujui')",(wid,w['current_version']))
