@@ -1,4 +1,4 @@
-import os, sqlite3, json, threading, secrets, re
+import os, sqlite3, json, threading, secrets, re, shutil, datetime as dt
 from contextlib import contextmanager
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -37,6 +37,7 @@ def get_state():
   w=dict(c.execute('SELECT * FROM work WHERE id=1').fetchone())
   ver=c.execute('SELECT script,proof FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()
   w.update(dict(ver));w['media']=f'/media/IT-001-v{w["current_version"]}.mp4' if media_path(w['current_version']).is_file() else ''
+  pkg=DATA/'Siap unggah'/f'IT-001-v{w["current_version"]}';w['package']=str(pkg.relative_to(DATA)) if pkg.is_dir() else ''
   w['decisions']=[dict(x) for x in c.execute('SELECT version,decision,reason,created FROM decisions ORDER BY id DESC LIMIT 20')]
   return w
 def media_path(version=1):
@@ -86,6 +87,16 @@ def act(d):
    out=render_work(dict(w,script=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']))
    c.execute("UPDATE work SET stage='rendered',revision=revision+1 WHERE id=1")
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'render',?,?)",(w['current_version'],str(out.name)))
+  elif op=='approve_video':
+   if w['stage']!='rendered':raise Conflict('Video belum selesai dirender.')
+   if d.get('checked')!='on':raise ValueError('Konfirmasi peninjauan video diperlukan.')
+   out=media_path(w['current_version']);folder=DATA/'Siap unggah'/f'IT-001-v{w["current_version"]}';folder.mkdir(parents=True,exist_ok=True)
+   for ext in ('.mp4','.srt','.png'):shutil.copyfile(out.with_suffix(ext),folder/f'video{ext}')
+   script_text=c.execute('SELECT script FROM script_versions WHERE work_id=1 AND version=?',(w['current_version'],)).fetchone()['script']
+   (folder/'teks.txt').write_text(w['title']+'\n\n'+script_text,encoding='utf-8')
+   (folder/'siap.json').write_text(json.dumps({'code':w['code'],'version':w['current_version'],'approved':dt.datetime.now().isoformat(timespec='minutes')},ensure_ascii=False,indent=2),encoding='utf-8')
+   c.execute("UPDATE work SET stage='ready',revision=revision+1 WHERE id=1")
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'approve_video',?,'Paket siap unggah')",(w['current_version'],))
   else:raise ValueError('Tindakan tidak dikenal.')
   result={'ok':True}
   c.execute('INSERT INTO requests VALUES(?,?,?)',(d['request_id'],body,json.dumps(result)))
