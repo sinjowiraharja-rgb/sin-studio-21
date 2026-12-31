@@ -47,5 +47,10 @@ class A1(unittest.TestCase):
    result=s.act(dict(op='render',request_id='render-start',revision=current['revision'],version=current['current_version']))
    self.assertTrue(result['ok'])
    self.assertEqual(s.get_state()['stage'],'rendered')
+   with self.assertRaises(ValueError):
+    s.act(dict(op='approve_video',request_id='video-no-check',revision=s.get_state()['revision'],version=1,checked=''))
+   s.act(dict(op='approve_video',request_id='video-check',revision=s.get_state()['revision'],version=1,checked='on'))
+   self.assertEqual(s.get_state()['stage'],'ready')
+   self.assertTrue((Path(s.DATA)/'Siap unggah'/'IT-001-v1'/'siap.json').is_file())
 if __name__=='__main__':unittest.main()
 
