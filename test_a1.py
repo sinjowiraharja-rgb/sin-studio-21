@@ -6,6 +6,9 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
+  def setUp(self):
+   Path(s.DB).unlink(missing_ok=True)
+   s.initialize()
   @classmethod
   def setUpClass(cls):s.initialize()
   def test_revision_and_stale_decision(self):
@@ -35,5 +38,14 @@ class A1(unittest.TestCase):
     events=bridge.snapshot(dict(base,stage=stage))
     self.assertFalse(any(x['type']=='input.needed' for x in events))
     self.assertTrue(any(x['type']=='input.cleared' for x in events))
+  def test_render_requires_approval_then_creates_media(self):
+   first=s.get_state()
+   if first['stage']=='review':
+    s.act(dict(op='approve',request_id='render-approve',revision=first['revision'],version=first['current_version']))
+   current=s.get_state()
+   self.assertEqual(current['stage'],'approved')
+   result=s.act(dict(op='render',request_id='render-start',revision=current['revision'],version=current['current_version']))
+   self.assertTrue(result['ok'])
+   self.assertEqual(s.get_state()['stage'],'rendered')
 if __name__=='__main__':unittest.main()
 
