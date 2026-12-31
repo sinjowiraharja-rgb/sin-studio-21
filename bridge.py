@@ -49,15 +49,28 @@ def snapshot(work):
         base = dict(common, agent=f"sin-studio-21-{i}", name=name, role=role)
         events.append(dict(base, type="agent.arrive"))
         events.append(dict(base, type="turn.end", text="Menunggu tugas editorial"))
-    nara = dict(common, agent="sin-studio-21-1", name="Nara", role=ROLES[1])
     text = f"{work['code']} v{work['current_version']}"
-    if work["stage"] == "review":
-        events.append(dict(nara, type="input.needed", text=text + " menunggu tinjauan naskah"))
-    elif work["stage"] == "revision":
-        events.append(dict(nara, type="input.cleared", text=text + " perlu revisi"))
-        events.append(dict(nara, type="turn.end", text=text + " perlu revisi"))
-    else:
-        events.append(dict(nara, type="input.cleared", text=text + " disetujui"))
-        events.append(dict(nara, type="turn.end", text=text + " disetujui"))
+    # These are requests for a human action in the studio workflow.
+    attention = {
+        "review": (1, "menunggu tinjauan naskah"),
+        "revision": (1, "perlu naskah revisi"),
+        "approved": (1, "siap dirender melalui dashboard"),
+        "rendered": (3, "menunggu QC video"),
+    }
+    if work["stage"] == "ready" and not any(
+        s.get("version") == work["current_version"] for s in work.get("schedules", [])
+    ):
+        attention["ready"] = (2, "paket siap, perlu jadwal unggah")
+    # Acknowledge old requests when a different stage takes ownership.
+    for i in range(len(NAMES)):
+        events.append(dict(common, agent=f"sin-studio-21-{i}", type="input.cleared"))
+    if work["stage"] in attention:
+        i, message = attention[work["stage"]]
+        events.append(dict(common, agent=f"sin-studio-21-{i}", type="input.needed", text=text + " " + message))
     return events
 
+
+def render_event(work, kind):
+    return [{"source": SOURCE, "project": "Sin Studio 21", "agent": "sin-studio-21-1",
+             "name": NAMES[1], "role": ROLES[1], "ts": int(time.time() * 1000),
+             "type": kind, "text": f"{work['code']} v{work['current_version']} render video"}]
