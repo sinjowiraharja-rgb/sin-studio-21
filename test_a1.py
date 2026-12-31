@@ -13,10 +13,14 @@ class A1(unittest.TestCase):
    draft=s.get_state()
    with self.assertRaisesRegex(ValueError,'Belum diverifikasi'):
     s.act(dict(op='submit',request_id='submit-unverified-1',work_id=draft['id'],
-               revision=draft['revision'],version=draft['current_version'],script=draft['script'],proof=draft['proof']))
+               revision=draft['revision'],version=draft['current_version'],script='Contoh hasil uji saya dibuat dengan data latihan dan dicatat.',proof=draft['proof']))
+   with self.assertRaisesRegex(ValueError,'Lengkapi contoh'):
+    s.act(dict(op='submit',request_id='submit-template-1',work_id=draft['id'],
+               revision=draft['revision'],version=draft['current_version'],script=draft['script'],proof='Hasil uji dicatat.'))
    self.assertEqual(s.get_state()['stage'],'revision')
    with s.conn() as c:
     c.execute("UPDATE work SET stage='review' WHERE id=?",(draft['id'],))
+    c.execute('UPDATE script_versions SET script=? WHERE work_id=? AND version=?',('Naskah contoh ini berisi hasil uji yang dicatat dengan jelas.',draft['id'],draft['current_version']))
    review=s.get_state()
    with self.assertRaisesRegex(ValueError,'Belum diverifikasi'):
     s.act(dict(op='approve',request_id='approve-unverified-1',work_id=review['id'],
