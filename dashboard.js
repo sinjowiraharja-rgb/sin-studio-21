@@ -147,7 +147,7 @@
       const headers = {
         'X-Sin-Token': TOKEN,
         'X-Upload-Kind': kind,
-        'X-Filename': file.name,
+        'X-Filename': encodeURIComponent(file.name),
         'Content-Type': 'application/octet-stream',
       };
       if (sceneKey) headers['X-Scene-Key'] = sceneKey;

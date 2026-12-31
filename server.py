@@ -13,7 +13,7 @@ import uuid
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import env_loader
 
@@ -1768,7 +1768,7 @@ class Handler(BaseHTTPRequestHandler):
                     file_bytes = base64.b64decode(data_b64, validate=True)
                 else:
                     kind = str(self.headers.get('X-Upload-Kind', ''))
-                    filename = str(self.headers.get('X-Filename', 'file'))
+                    filename = unquote(str(self.headers.get('X-Filename', 'file')))
                     scene_key = str(self.headers.get('X-Scene-Key', ''))
                     file_bytes = raw
                 return self.reply(_handle_upload(kind, filename, file_bytes, scene_key=scene_key))
