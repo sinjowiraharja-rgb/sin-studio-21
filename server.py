@@ -276,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
     kinds={'.mp4':'video/mp4','.srt':'application/x-subrip','.png':'image/png'}
     return self.reply(target.read_bytes(),kind=kinds.get(target.suffix,'application/octet-stream'))
   if self.path=='/dashboard':return self.reply((ROOT/'dashboard.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN).encode(),kind='text/html; charset=utf-8')
+  if self.path=='/dashboard.css':return self.reply((ROOT/'dashboard.css').read_bytes(),kind='text/css; charset=utf-8')
   if self.path=='/planning.js':return self.reply((ROOT/'planning.js').read_bytes(),kind='text/javascript; charset=utf-8')
   if self.path=='/distribution.js':return self.reply((ROOT/'distribution.js').read_bytes(),kind='text/javascript; charset=utf-8')
   self.send_error(404)
@@ -298,5 +299,5 @@ if __name__=='__main__':
     time.sleep(300)
     if not RENDERING.is_set():bridge.send(bridge.snapshot(get_state()))
   threading.Thread(target=keep_office_updated,daemon=True).start()
- print('Sin Studio 21 A1 · http://'+HOST,flush=True)
+ print('Sin Studio 21 · http://'+HOST,flush=True)
  ThreadingHTTPServer(('127.0.0.1',PORT),Handler).serve_forever()
