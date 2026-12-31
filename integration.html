@@ -6,11 +6,11 @@
 #realmodal .actions{display:flex;gap:8px;flex-wrap:wrap}#realmodal p{white-space:pre-wrap}#realerror{color:#a32c23}
 #realmodal p,#realmodal label{color:#284d3c}#realmodal button{color:#173b2c;border:1px solid #a8c3ac;background:#f4f8ee}
 </style>
-<div id="realbar" aria-live="polite"><strong>IT-001 · Memuat pekerjaan…</strong><button id="realopen">Buka karya</button><button id="realdash">Hari ini</button><a href="http://127.0.0.1:4400/" target="_blank" rel="noopener">Kantor agen nyata ↗</a></div>
-<dialog id="realmodal"><h2 id="realtitle">IT-001</h2><div id="realbody"></div><div id="realerror" role="alert"></div><div class="actions"><button id="realrevise">Minta revisi</button><button id="realsubmit">Ajukan v2</button><button id="realapprove">Setujui naskah</button><button id="realclose">Tutup</button></div></dialog>
+<div id="realbar" aria-live="polite"><strong>Memuat pekerjaan…</strong><button id="realopen">Buka karya</button><button id="realdash">Hari ini</button><a href="http://127.0.0.1:4400/" target="_blank" rel="noopener">Kantor agen nyata ↗</a></div>
+<dialog id="realmodal"><h2 id="realtitle">Karya</h2><div id="realbody"></div><div id="realerror" role="alert"></div><div class="actions"><button id="realrevise">Minta revisi</button><button id="realsubmit">Ajukan v2</button><button id="realapprove">Setujui naskah</button><button id="realclose">Tutup</button></div></dialog>
 <script>
 const SIN_TOKEN='__TOKEN__';
-let sinWork,sinDialogRevision,sinDialogVersion;
+let sinWork,sinDialogRevision,sinDialogVersion,sinDialogId;
 const sinEsc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sinPhase={review:'Tinjau naskah',revision:'Perlu revisi',approved:'Siap render',rendered:'QC video',ready:'Paket siap unggah'};
 async function sinLoad(){
@@ -18,13 +18,13 @@ async function sinLoad(){
  document.querySelector('#realbar strong').textContent=sinWork.code+' · v'+sinWork.current_version+' · '+sinPhase[sinWork.stage];
  let nara=document.querySelector('#list .person:nth-child(2) .task');
  if(nara)nara.textContent=sinWork.code+' · '+sinPhase[sinWork.stage]+' · v'+sinWork.current_version;
- if(document.querySelector('#realmodal').open&&sinDialogRevision!==sinWork.revision)
+ if(document.querySelector('#realmodal').open&&(sinDialogRevision!==sinWork.revision||sinDialogId!==sinWork.id))
  document.querySelector('#realerror').textContent='Pekerjaan berubah. Tutup dan buka kembali untuk melihat versi terbaru. Salin draf Anda bila diperlukan.';
  }catch(e){document.querySelector('#realbar strong').textContent='Koneksi lokal terputus';}
 }
 function sinShow(open=true){
  if(!sinWork||document.querySelector('#realmodal').open)return;
- sinDialogRevision=sinWork.revision;sinDialogVersion=sinWork.current_version;
+ sinDialogRevision=sinWork.revision;sinDialogVersion=sinWork.current_version;sinDialogId=sinWork.id;
  document.querySelector('#realtitle').textContent=sinWork.code+' · '+sinPhase[sinWork.stage]+' · v'+sinWork.current_version;
  document.querySelector('#realbody').innerHTML='<h3>'+sinEsc(sinWork.title)+'</h3><b>Bukti</b><p>'+sinEsc(sinWork.proof)+'</p><b>Naskah</b><p>'+sinEsc(sinWork.script)+'</p>'+
  (sinWork.stage==='revision'?'<label>Perbaikan naskah<textarea id="sinScript">'+sinEsc(sinWork.script)+'</textarea></label><label>Bukti<textarea id="sinProof">'+sinEsc(sinWork.proof)+'</textarea></label>':sinWork.stage==='review'?'<label>Alasan revisi<textarea id="sinReason" placeholder="Contoh: Periksa angka pada adegan 5"></textarea></label>':'<p>Buka Hari ini untuk melanjutkan render, QC, dan jadwal.</p>')+
@@ -37,7 +37,7 @@ function sinShow(open=true){
 }
 async function sinAction(op){
  if(!sinWork)return;
- let d={request_id:crypto.randomUUID(),revision:sinDialogRevision,version:sinDialogVersion,op};
+ let d={request_id:crypto.randomUUID(),work_id:sinDialogId,revision:sinDialogRevision,version:sinDialogVersion,op};
  if(op==='revise')d.reason=document.querySelector('#sinReason').value;
  if(op==='submit'){d.script=document.querySelector('#sinScript').value;d.proof=document.querySelector('#sinProof').value}
  let r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Sin-Token':SIN_TOKEN},body:JSON.stringify(d)});
