@@ -27,7 +27,7 @@ function sinShow(open=true){
  sinDialogRevision=sinWork.revision;sinDialogVersion=sinWork.current_version;sinDialogId=sinWork.id;
  document.querySelector('#realtitle').textContent=sinWork.code+' · '+sinPhase[sinWork.stage]+' · v'+sinWork.current_version;
  document.querySelector('#realbody').innerHTML='<h3>'+sinEsc(sinWork.title)+'</h3><b>Bukti</b><p>'+sinEsc(sinWork.proof)+'</p><b>Naskah</b><p>'+sinEsc(sinWork.script)+'</p>'+
- (sinWork.stage==='revision'?'<label>Perbaikan naskah<textarea id="sinScript">'+sinEsc(sinWork.script)+'</textarea></label><label>Bukti<textarea id="sinProof">'+sinEsc(sinWork.proof)+'</textarea></label>':sinWork.stage==='review'?'<label>Alasan revisi<textarea id="sinReason" placeholder="Contoh: Periksa angka pada adegan 5"></textarea></label>':'<p>Buka Hari ini untuk melanjutkan render, QC, dan jadwal.</p>')+
+ (sinWork.stage==='revision'?'<label>Perbaikan naskah<textarea id="sinScript">'+sinEsc(sinWork.script)+'</textarea></label><label>Bukti yang sudah diperiksa dan sumber<textarea id="sinProof">'+sinEsc(sinWork.proof)+'</textarea></label>':sinWork.stage==='review'?'<label>Alasan revisi<textarea id="sinReason" placeholder="Contoh: Periksa angka pada adegan 5"></textarea></label>':'<p>Buka Hari ini untuk melanjutkan render, QC, dan jadwal.</p>')+
  '<p>Keputusan terdahulu · '+sinWork.decisions.map(d=>sinEsc(d.decision)+' v'+d.version).join(', ')+'</p>';
  document.querySelector('#realrevise').hidden=sinWork.stage!=='review';
  document.querySelector('#realapprove').hidden=sinWork.stage!=='review';
