@@ -1,4 +1,5 @@
 Data/
+.venv/
 __pycache__/
 *.pyc
 *.sqlite
@@ -7,4 +8,3 @@ __pycache__/
 temp/
 agents_office_app/.git/
 agents_office_app/node_modules/
-
