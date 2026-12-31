@@ -1,4 +1,5 @@
-import os, sqlite3, json, threading, secrets, re, shutil, datetime as dt
+import os, sqlite3, json, threading, secrets, re, shutil, datetime as dt, math
+from urllib.parse import urlsplit
 from contextlib import contextmanager
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -36,6 +37,9 @@ def initialize():
   c.execute("CREATE TABLE IF NOT EXISTS scene_checks(work_id INTEGER NOT NULL,version INTEGER NOT NULL,scene_key TEXT NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(work_id,version,scene_key))")
   c.execute("CREATE TABLE IF NOT EXISTS schedules(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,version INTEGER NOT NULL,channel TEXT NOT NULL,planned TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'rencana',UNIQUE(work_id,version,channel,planned))")
   c.execute("CREATE TABLE IF NOT EXISTS metrics(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,channel TEXT NOT NULL,metric TEXT NOT NULL,value REAL,unit TEXT NOT NULL,observed_at TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'manual')")
+  c.execute("CREATE TABLE IF NOT EXISTS publications(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,version INTEGER NOT NULL,channel TEXT NOT NULL,url TEXT NOT NULL UNIQUE,published_at TEXT NOT NULL)")
+  if not any(x['name']=='publication_id' for x in c.execute('PRAGMA table_info(metrics)')):
+   c.execute('ALTER TABLE metrics ADD COLUMN publication_id INTEGER REFERENCES publications(id)')
   c.execute('CREATE TABLE IF NOT EXISTS studio_settings(id INTEGER PRIMARY KEY,active_work INTEGER NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS idea_batches(id INTEGER PRIMARY KEY,options TEXT NOT NULL)')
   c.execute('CREATE TABLE IF NOT EXISTS idea_selections(batch INTEGER NOT NULL,slot INTEGER NOT NULL,work_id INTEGER NOT NULL,PRIMARY KEY(batch,slot))')
@@ -73,7 +77,8 @@ def get_state(work_id=None):
   checks={r['scene_key']:dict(r) for r in c.execute('SELECT scene_key,status,note FROM scene_checks WHERE work_id=? AND version=?',(wid,w['current_version']))}
   w['scenes']=[dict(scene_key=f'S{i+1}',text=t,**{k:checks.get(f'S{i+1}',{}).get(k,v) for k,v in [('status','pending'),('note','')]}) for i,t in enumerate(scene_lines)]
   w['schedules']=[dict(x) for x in c.execute('SELECT version,channel,planned,state FROM schedules WHERE work_id=? ORDER BY planned',(wid,))]
-  w['metrics']=[dict(x) for x in c.execute('SELECT channel,metric,value,unit,observed_at,source FROM metrics WHERE work_id=? ORDER BY observed_at DESC',(wid,))]
+  w['publications']=[dict(x) for x in c.execute('SELECT id,version,channel,url,published_at FROM publications WHERE work_id=? ORDER BY published_at DESC',(wid,))]
+  w['metrics']=[dict(x) for x in c.execute('SELECT publication_id,channel,metric,value,unit,observed_at,source FROM metrics WHERE work_id=? ORDER BY observed_at DESC',(wid,))]
   w['works']=[dict(x) for x in c.execute('SELECT id,code,title,stage FROM work ORDER BY id DESC')]
   batch=c.execute('SELECT * FROM idea_batches ORDER BY id DESC LIMIT 1').fetchone()
   selected={r['slot']:r['work_id'] for r in c.execute('SELECT slot,work_id FROM idea_selections WHERE batch=?',(batch['id'],))}
@@ -220,15 +225,34 @@ def act(d,generated=None):
    c.execute('INSERT INTO schedules(work_id,version,channel,planned) VALUES(?,?,?,?)',(wid,w['current_version'],channel,planned))
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(?,'schedule',?,?)",(wid,w['current_version'],channel+' '+planned))
    c.execute('UPDATE work SET revision=revision+1 WHERE id=?',(wid,))
-  elif op=='metric':
-   channel=str(d.get('channel','')).strip();metric=str(d.get('metric','')).strip();unit=str(d.get('unit','')).strip();observed=str(d.get('observed_at','')).strip()
+  elif op=='publish':
+   if w['stage']!='ready':raise Conflict('Setujui paket sebelum mencatat unggahan.')
+   channel=str(d.get('channel','')).strip();url=str(d.get('url','')).strip();published=str(d.get('published_at','')).strip()
    if channel not in ('YouTube Shorts','TikTok','Instagram Reels','Facebook Reels'):raise ValueError('Kanal tidak valid.')
+   try:
+    parsed=urlsplit(url);published_time=dt.datetime.fromisoformat(published)
+   except ValueError as e:raise ValueError('URL atau waktu tayang tidak valid.') from e
+   if len(url)>2048 or parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password:
+    raise ValueError('URL tayang harus HTTP atau HTTPS tanpa kredensial.')
+   if published_time.tzinfo or published_time>dt.datetime.now():raise ValueError('Waktu tayang harus waktu lokal yang sudah berlalu.')
+   c.execute('INSERT INTO publications(work_id,version,channel,url,published_at) VALUES(?,?,?,?,?)',(wid,w['current_version'],channel,url,published))
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(?,'publish',?,?)",(wid,w['current_version'],channel))
+   c.execute('UPDATE work SET revision=revision+1 WHERE id=?',(wid,))
+  elif op=='metric':
+   publication=c.execute('SELECT * FROM publications WHERE id=? AND work_id=?',(d.get('publication_id'),wid)).fetchone()
+   if not publication:raise ValueError('Pilih URL konten yang sudah tayang.')
+   channel=publication['channel'];metric=str(d.get('metric','')).strip();unit=str(d.get('unit','')).strip();observed=str(d.get('observed_at','')).strip()
    if metric not in ('tayangan','tayangan_terlibat','persen_ditonton','subscriber_baru','pendapatan'):raise ValueError('Metrik tidak valid.')
    if unit not in ('count','percent','IDR'):raise ValueError('Satuan tidak valid.')
-   if not observed or d.get('value','')=='':raise ValueError('Waktu dan nilai wajib diisi.')
-   value=float(d['value']);
-   if value<0:raise ValueError('Nilai tidak boleh negatif.')
-   c.execute('INSERT INTO metrics(work_id,channel,metric,value,unit,observed_at) VALUES(?,?,?,?,?,?)',(wid,channel,metric,value,unit,observed))
+   expected='IDR' if metric=='pendapatan' else 'percent' if metric=='persen_ditonton' else 'count'
+   if unit!=expected or not observed or d.get('value','')=='':raise ValueError('Satuan, waktu dan nilai wajib sesuai metrik.')
+   try:value=float(d['value']);observed_time=dt.datetime.fromisoformat(observed)
+   except ValueError as e:raise ValueError('Nilai atau waktu pengamatan tidak valid.') from e
+   if not math.isfinite(value) or value<0 or (unit=='percent' and value>100) or (unit=='count' and not value.is_integer()):
+    raise ValueError('Nilai metrik di luar rentang yang valid.')
+   if observed_time.tzinfo or observed_time>dt.datetime.now() or observed_time<dt.datetime.fromisoformat(publication['published_at']):
+    raise ValueError('Waktu pengamatan harus setelah tayang dan tidak di masa depan.')
+   c.execute('INSERT INTO metrics(work_id,channel,metric,value,unit,observed_at,publication_id) VALUES(?,?,?,?,?,?,?)',(wid,channel,metric,value,unit,observed,publication['id']))
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(?,'metric',?,?)",(wid,w['current_version'],'Metrik '+metric))
    c.execute('UPDATE work SET revision=revision+1 WHERE id=?',(wid,))
   else:raise ValueError('Tindakan tidak dikenal.')
@@ -253,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(target.read_bytes(),kind=kinds.get(target.suffix,'application/octet-stream'))
   if self.path=='/dashboard':return self.reply((ROOT/'dashboard.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN).encode(),kind='text/html; charset=utf-8')
   if self.path=='/planning.js':return self.reply((ROOT/'planning.js').read_bytes(),kind='text/javascript; charset=utf-8')
+  if self.path=='/distribution.js':return self.reply((ROOT/'distribution.js').read_bytes(),kind='text/javascript; charset=utf-8')
   self.send_error(404)
  def do_POST(self):
   if self.path!='/api/action' or self.headers.get('Host')!=HOST or self.headers.get('Origin')!='http://'+HOST or self.headers.get('X-Sin-Token')!=TOKEN or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
