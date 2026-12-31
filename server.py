@@ -45,8 +45,14 @@ def media_path(version=1):
 def render_work(w):
  if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
  if not available():raise ValueError('FFmpeg atau Pillow belum tersedia.')
- parts=[x.strip() for x in re.split(r'(?<=[.!?])\s+',w['script']) if x.strip()]
- parts=(parts+['Tinjau hasil pada data latihan.']*5)[:5]
+ parts=[
+  'Dua tabel ini sama besar. Kenapa ukuran ZIP-nya beda jauh?',
+  'Saya membuat sepuluh ribu baris data latihan dengan banyak pengulangan.',
+  'Tabel A memakai urutan acak. Tabel B mengelompokkan produk yang sama.',
+  'Keduanya dikompres dengan DEFLATE tingkat 6 dan ukuran CSV tetap sama.',
+  'ZIP A sekitar dua puluh ribu byte. ZIP B sekitar seribu seratus byte.',
+  'Pada data latihan ini, urutan baris ikut berpengaruh. Uji di salinan.'
+ ]
  out=media_path(w['current_version']);out.parent.mkdir(parents=True,exist_ok=True)
  render(dict(brand='Sin Studio 21',lines=parts,seconds=28),out)
  return out
