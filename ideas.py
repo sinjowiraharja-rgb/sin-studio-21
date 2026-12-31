@@ -32,4 +32,8 @@ def draft(idea):
     script = (f"{idea['title']}\n{idea['angle']}\n"
               "Tunjukkan contoh langkah demi langkah. Jelaskan hasil yang benar-benar diamati. "
               "Tutup dengan pertanyaan untuk penonton.")
-    return script, 'Belum diverifikasi. ' + idea['verification']
+    proof = 'Belum diverifikasi. ' + idea['verification']
+    if idea.get('research_note'): proof += '\nCatatan riset: ' + idea['research_note']
+    for source in idea.get('sources', []):
+        proof += '\nReferensi untuk ditinjau: ' + source['title'] + ' — ' + source['url']
+    return script, proof
