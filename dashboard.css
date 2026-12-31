@@ -1,0 +1,48 @@
+:root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#19372e;background:#f5f4ed;font-size:16px}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f4ed;color:#19372e}
+main{max-width:1180px;margin:auto;padding:0 24px 72px}
+nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid #d2d9ce;padding:18px 0;font-size:.9rem}
+nav a{font-weight:650;text-decoration:none}
+nav a:hover{text-decoration:underline}
+header{padding:48px 0 26px}
+header small{text-transform:uppercase;letter-spacing:.15em;font-size:.74rem;font-weight:750;color:#456256}
+header h1{font-size:clamp(2.4rem,5vw,4.5rem);line-height:1.04;letter-spacing:-.055em;margin:12px 0}
+header p{font-size:1.1rem;max-width:580px;margin:0;color:#426052}
+main>section,main>#workPanel{background:#fffefa;border:1px solid #d6ded2;border-radius:18px;padding:24px 28px;margin:16px 0;box-shadow:0 7px 22px #223a2810}
+main>section h2,main>#workPanel h2{font-size:1.55rem;letter-spacing:-.025em;margin:0 0 8px}
+#workPanel h3{font-size:.86rem;text-transform:uppercase;letter-spacing:.09em;color:#456256;margin:25px 0 6px}
+#workPanel #status{display:inline-block;background:#e5efe6;color:#14462f;border-radius:8px;padding:5px 9px;margin-bottom:12px;font-weight:700}
+#proof,#script{line-height:1.65;overflow-wrap:anywhere}
+#history{border-top:1px solid #e0e6dc;padding-top:12px;font-size:.84rem}
+main>section p,main>#workPanel p{color:#3b5347}
+button{background:#f8faf6;color:#174c34;border:1px solid #acc3b1;border-radius:9px;min-height:42px;padding:9px 15px;font-weight:650}
+@media(hover:hover){button:hover{background:#e7f2e8;border-color:#5f9673}}
+button:disabled{opacity:.55;cursor:not-allowed}
+#buttons{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}
+#buttons button:last-child,#workPanel #buttons button:only-child{background:#15583c;border-color:#15583c;color:white}
+@media(hover:hover){#buttons button:last-child:hover{background:#0e432e}}
+input,select,textarea{background:white;color:#19372e;border:1px solid #aebfb1;border-radius:8px;min-height:42px;padding:9px 11px;font:inherit;max-width:100%}
+textarea{width:100%;line-height:1.5;min-height:120px}
+label{display:block;margin:14px 0 8px;font-weight:650;color:#244c38}
+label input,label select,label textarea{display:block;margin-top:5px;font-weight:400}
+label input[type=checkbox]{display:inline-block;min-height:auto;width:18px;height:18px;vertical-align:middle;margin:0 8px 0 0}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #168664;outline-offset:3px}
+.scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.scene{margin:0!important;background:#f8faf6;border:1px solid #d6e2d4;border-radius:11px;padding:17px;box-shadow:none}
+.scene h3{font-size:1.02rem;line-height:1.32;margin:8px 0}
+.scene p{font-size:.91rem;line-height:1.5;margin:8px 0}
+.scene small{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#456256}
+.scene a{overflow-wrap:anywhere}
+main>section article:not(.scene){margin:10px 0;padding:13px 16px;border-radius:10px;box-shadow:none;background:#f9fbf8}
+#planning details{border-top:1px solid #dce5d9;margin-top:22px;padding-top:16px}
+#planning summary{cursor:pointer;font-weight:750;font-size:1.05rem;padding:8px 0}
+#planning details textarea{margin-top:9px;min-height:130px}
+#planning details input:not([type=checkbox]){width:min(100%,500px)}
+#planning details button{margin:6px 9px 6px 0}
+#planning hr{border:0;border-top:1px solid #dce5d9;margin:18px 0}
+#calendar,#analytics,#planning~section{min-width:0}
+#error:not(:empty),#planning p[role=status]:not(:empty){background:#fff2e8;color:#963b22;border-radius:8px;padding:10px;margin-top:14px}
+video{max-width:100%}
+@media(max-width:680px){main{padding:0 14px 42px}nav{gap:12px}header{padding:32px 0 16px}main>section,main>#workPanel{padding:18px;margin:10px 0}.scenes{grid-template-columns:1fr}button{width:auto}#buttons button{flex:1 1 160px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
