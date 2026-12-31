@@ -1,20 +1,27 @@
-# Pemeriksaan kesiapan Sin Studio 21
+# Pemeriksaan kesiapan Sin Studio 21 (v2)
 
 ## Terverifikasi
 
-- `python check_ready.py` mendeteksi Python, Pillow, FFmpeg, Node.js, Agent Office, dan berkas utama di komputer ini.
-- `python test_a1.py` lulus 11 tes. Cakupannya meliputi revisi dan persetujuan, render, QC, pemilihan ide, impor riset, status kantor, unggahan, dan metrik.
-- JavaScript dashboard, perencanaan, dan distribusi lolos pemeriksaan sintaks Node.js.
-- Dashboard menggunakan label status berbahasa Indonesia, bagian yang mudah dipindai, tata letak satu kolom pada layar kecil, serta fokus keyboard yang jelas.
-- Ketika data berubah saat formulir aktif, dashboard mempertahankan isian dan meminta pengguna memuat ulang setelah menyalin draf.
-- Browser uji membuka dashboard dari server lokal dengan database sementara. Tampilan desktop 1440 piksel dan ponsel 375 piksel diperiksa. Tidak tampak limpahan horizontal atau galat konsol.
-- Di browser, pemilihan ide membuat karya baru, penanda bukti yang belum diperiksa menolak pengajuan, tombol metrik meminta URL tayang, dan token lama setelah server dimulai ulang menampilkan petunjuk memuat ulang.
-- Agent Office berhasil dijalankan di `127.0.0.1:4400`, menampilkan kantor 3D dan enam karakter editorial.
+- `python3 check_ready.py` mendeteksi Python, Pillow, FFmpeg, `edge-tts`, `mutagen`, `google-api-python-client`, `google-auth-oauthlib`, Node.js, dan semua berkas utama studio.
+- `python3 test_a1.py`: **11 tes dijalankan, 10 lulus, 1 dilewati** (uji transisi `agents_office_app` dilewati karena folder Agent Office tidak di-clone di repo ini).
+- `python3 test_v2.py`: **10 tes lulus semua**, mencakup:
+  - Duplikat jadwal & URL tayang mengembalikan `Conflict` (HTTP 409) dengan pesan jelas.
+  - Alur `reopen_revision` dari tahap `rendered` dan `ready`.
+  - Penanda jadwal terlewat (`missed`), jadwal ulang, dan hapus jadwal.
+  - Render **1080×1920** dengan trek audio AAC, cover PNG, SRT 6 adegan, serta paket `youtube.txt` + `metadata.json`.
+  - Antrean render latar (`start_render`) dan pemulihan status `interrupted` saat server dinyalakan ulang.
+  - Pembuatan ide manual (`create_work`), simpan draf, impor JSON AI berpagar ```` ```json ```` (tidak otomatis menyetujui).
+  - Deteksi provider Meta Model API (Muse) & Gemini.
+  - Validasi `client_secret.json`, blokir unggah sebelum `ready`, simulasi unggah resumable YouTube + cover + SRT, serta sinkronisasi statistik.
+  - Streaming HTTP *Range request* (status `206`) dan perlindungan *path traversal* (`404`).
+  - Cadangan SQLite (`create_backup`) yang valid.
+- Pemeriksaan sintaks JavaScript (`node --check dashboard.js planning.js distribution.js`): lulus.
+- Uji render nyata **1080×1920 @ 30 fps** dengan audio narasi, BGM, takarir tertanam, dan gerak zoom halus: berhasil dalam **11,28 detik** (1,68 MB untuk 15 detik); frame dan cover PNG diperiksa secara visual.
+- Uji browser dashboard (desktop 1280×800 dan ponsel 390×844): tema Kantor Tropis tampil rapi tanpa limpahan horizontal; navigasi semua menu berfungsi; drawer ponsel & tombol tutup ditambahkan; favicon inline SVG ditambahkan agar bebas error 404.
 
 ## Belum terverifikasi di lingkungan ini
 
-- Rangkaian tes lengkap Agent Office menghasilkan 138 lulus, 4 gagal, dan 8 dilewati. Kegagalannya mencakup pembacaan status, halaman penyiapan, impor modul dari direktori sementara sandbox, dan aliran radio lokal. Tes radio yang dijalankan sendiri lulus. Kantor berhasil dibuka melalui server lokal biasa.
-- Panggilan OpenAI API langsung belum dijalankan. Tesnya memakai respons simulasi.
-- Audit aksesibilitas otomatis WCAG dengan alat khusus belum dijalankan. Pemeriksaan struktur aksesibilitas browser dan fokus kontrol utama sudah dilakukan.
-
-Pengujian browser memakai data sementara. Tidak ada konten yang diunggah ke platform publik.
+- Sintesis suara langsung ke server Microsoft (`edge-tts`): panggilan keluar tidak tersambung dari sandbox ini; pesan error di `tts.py` sudah diperjelas agar menampilkan nama exception serta opsi unggah rekaman sendiri tetap berfungsi penuh. Perlu diuji ulang di laptop Windows dengan koneksi internet normal.
+- Login OAuth & unggahan sungguhan ke YouTube Data API v3: diuji memakai respons tiruan; unggahan nyata memerlukan `client_secret.json` dan akun Google milik pemilik.
+- Panggilan langsung ke Meta Model API (Muse) / OpenAI / Gemini API: diuji dengan konfigurasi dan respons tiruan.
+- Skrip `.cmd` Windows (`Siapkan Studio.cmd`, `Mulai.cmd`, `Mulai Kantor Virtual.cmd`): belum dijalankan di Windows asli; kompatibilitas dipertahankan.
