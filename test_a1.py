@@ -1,0 +1,39 @@
+import os,sys,tempfile,unittest
+from pathlib import Path
+temp=tempfile.mkdtemp(prefix='sin-a1-')
+os.environ['SIN_DATA']=temp
+os.environ['SIN_BRIDGE']='0'
+import server as s
+import bridge
+class A1(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):s.initialize()
+  def test_revision_and_stale_decision(self):
+   first=s.get_state()
+   d=dict(op='revise',request_id='request-01',revision=first['revision'],version=first['current_version'],reason='Tukar angka S5')
+   self.assertTrue(s.act(d)['ok'])
+   self.assertTrue(s.act(d)['ok'])
+   with self.assertRaises(s.Conflict):s.act(dict(op='approve',request_id='request-02',revision=first['revision'],version=first['current_version']))
+   second=s.get_state()
+   with self.assertRaises(s.Conflict):s.act(dict(op='render',request_id='request-03',revision=second['revision'],version=second['current_version']))
+   s.act(dict(op='submit',request_id='request-04',revision=second['revision'],version=second['current_version'],script='Angka A 20.078 dan B 1.121 byte.',proof=second['proof']))
+   third=s.get_state()
+   self.assertEqual((third['stage'],third['current_version']),('review',2))
+   with self.assertRaises(s.Conflict):s.act(dict(op='approve',request_id='request-05',revision=second['revision'],version=1))
+   s.act(dict(op='approve',request_id='request-06',revision=third['revision'],version=2))
+   final=s.get_state()
+   self.assertEqual(final['stage'],'approved')
+   self.assertEqual(final['decisions'][0]['version'],2)
+   self.assertEqual(len(final['decisions']),2)
+  def test_bridge_states(self):
+   base={'code':'IT-001','current_version':2}
+   waiting=bridge.snapshot(dict(base,stage='review'))
+   self.assertEqual(len([x for x in waiting if x['type']=='agent.arrive']),6)
+   self.assertEqual(len([x for x in waiting if x['type']=='input.needed']),1)
+   self.assertEqual(waiting[-1]['agent'],'sin-studio-21-1')
+   for stage in ('revision','approved'):
+    events=bridge.snapshot(dict(base,stage=stage))
+    self.assertFalse(any(x['type']=='input.needed' for x in events))
+    self.assertTrue(any(x['type']=='input.cleared' for x in events))
+if __name__=='__main__':unittest.main()
+
