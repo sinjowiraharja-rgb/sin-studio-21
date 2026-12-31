@@ -1,6 +1,6 @@
 # Sin Studio 21
 
-Studio produksi konten lokal dengan dashboard, render kartu video, QC, kalender rencana, pencatatan metrik manual, dan Agent Office 3D.
+Studio produksi konten lokal dengan dashboard, render kartu video, QC, kalender rencana, pencatatan metrik manual, dan Agent Office 3D. Saat ini sistem masih memerlukan tindakan manusia di beberapa tahap. Enam karakter kantor bukan koneksi ke enam akun Muse, dan belum ada tombol yang menjalankan produksi otomatis dari awal sampai akhir.
 
 ## Memilih ide
 
