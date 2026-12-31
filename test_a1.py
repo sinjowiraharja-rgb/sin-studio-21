@@ -153,9 +153,20 @@ class A1(unittest.TestCase):
    self.assertFalse(any(x['type']=='input.needed' for x in scheduled))
    self.assertEqual(bridge.render_event(base,'turn.start')[0]['type'],'turn.start')
   def test_metric_is_stored(self):
+   import datetime as dt
    w=s.get_state()
-   s.act(dict(request_id='metric-test-1',revision=w['revision'],version=w['current_version'],op='metric',channel='YouTube Shorts',metric='tayangan',value=123,unit='count',observed_at='2099-01-01T12:00'))
+   with self.assertRaisesRegex(ValueError,'URL konten'):
+    s.act(dict(request_id='metric-no-url',revision=w['revision'],version=w['current_version'],op='metric',publication_id=1,metric='tayangan',value=123,unit='count',observed_at=dt.datetime.now().isoformat(timespec='minutes')))
+   with s.conn() as c:c.execute("UPDATE work SET stage='ready' WHERE id=1")
+   w=s.get_state()
+   s.act(dict(request_id='publish-test-1',revision=w['revision'],version=w['current_version'],op='publish',channel='YouTube Shorts',url='https://www.youtube.com/shorts/test',published_at=(dt.datetime.now()-dt.timedelta(days=1)).isoformat(timespec='minutes')))
+   w=s.get_state();publication=w['publications'][0]
+   s.act(dict(request_id='metric-test-1',revision=w['revision'],version=w['current_version'],op='metric',publication_id=publication['id'],metric='tayangan',value=123,unit='count',observed_at=dt.datetime.now().isoformat(timespec='minutes')))
    self.assertEqual(s.get_state()['metrics'][0]['value'],123)
+   self.assertEqual(s.get_state()['metrics'][0]['publication_id'],publication['id'])
+   current=s.get_state()
+   with self.assertRaisesRegex(ValueError,'rentang'):
+    s.act(dict(request_id='metric-bad-percent',revision=current['revision'],version=current['current_version'],op='metric',publication_id=publication['id'],metric='persen_ditonton',value=120,unit='percent',observed_at=dt.datetime.now().isoformat(timespec='minutes')))
   def test_render_requires_approval_then_creates_media(self):
    first=s.get_state()
    if first['stage']=='review':
