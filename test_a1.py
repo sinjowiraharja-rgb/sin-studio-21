@@ -6,6 +6,47 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
+  def test_ai_import_and_selection(self):
+   import ai_ideas, json, uuid
+   items=[dict(category='Data',title=f'Ide {i}',angle='Contoh pengujian lokal',
+               verification='Periksa dokumentasi',channel='YouTube Shorts',
+               monetization='Seri edukasi',research_note='Perlu ditinjau',
+               sources=[dict(title='Dokumentasi',url='https://example.org/docs')]) for i in range(5)]
+   def action(op,**extra):
+    w=s.get_state()
+    return s.act(dict(op=op,request_id=uuid.uuid4().hex,work_id=w['id'],
+                      revision=w['revision'],version=w['current_version'],**extra))
+   action('import_ideas',payload=json.dumps({'ideas':items}))
+   plan=s.get_state()['planning']
+   self.assertEqual(plan['source'],'Impor manual')
+   action('select_idea',batch=plan['batch'],slot=0)
+   self.assertIn('https://example.org/docs',s.get_state()['proof'])
+   with self.assertRaises(ValueError):ai_ideas.validate('{"ideas":[]}')
+   items[0]['sources'][0]['url']='javascript:alert(1)'
+   with self.assertRaises(ValueError):ai_ideas.validate({'ideas':items})
+  def test_ai_generation_requires_consent_and_valid_sources(self):
+   import ai_ideas, json, io, uuid
+   from unittest.mock import patch
+   items=[dict(category='Data',title=f'Ide {i}',angle='Contoh',verification='Cek',
+               channel='YouTube Shorts',monetization='Seri',research_note='Catatan',
+               sources=[dict(title='Dokumen',url='https://example.org/docs')]) for i in range(5)]
+   response={'status':'completed','output':[
+    {'type':'web_search_call','status':'completed','action':{'sources':[{'url':'https://example.org/docs'}]}},
+    {'type':'message','content':[{'type':'output_text','text':json.dumps({'ideas':items})}]}]}
+   env={'SIN_OPENAI_ENABLED':'1','OPENAI_API_KEY':'test-key','SIN_OPENAI_MODEL':'test-model'}
+   with patch.dict(os.environ,env), patch('urllib.request.urlopen') as call:
+    call.side_effect=lambda *a,**kw:io.BytesIO(json.dumps(response).encode())
+    w=s.get_state()
+    d=dict(op='generate_ideas',request_id=uuid.uuid4().hex,work_id=w['id'],
+           revision=w['revision'],version=w['current_version'],focus='Data Indonesia',confirm_cost=False)
+    with self.assertRaises(ValueError):s.act(d)
+    call.assert_not_called()
+    d['confirm_cost']=True
+    s.act(d);s.act(d)
+    self.assertEqual(call.call_count,1)
+    self.assertEqual(s.get_state()['planning']['source'],'OpenAI + pencarian web')
+    response['output'][0]['action']['sources']=[]
+    with self.assertRaises(ValueError):ai_ideas.generate('Data Indonesia')
   def test_office_setup_links(self):
    import setup_office
    with tempfile.TemporaryDirectory() as tmp:
