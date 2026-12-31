@@ -72,7 +72,7 @@ window.drawPlanning=function(){
       const link=document.createElement('a');link.textContent=source.title;link.href=source.url;
       link.target='_blank';link.rel='noopener noreferrer';card.append(link,document.createElement('br'));
     }
-    const button=addPlanningText(card,'button',idea.work_id?'Buka draf':'Pilih ide');
+    const button=addPlanningText(card,'button',idea.work_id?'Buka karya':'Pilih ide');
     button.onclick=()=>idea.work_id
       ?planningAction('activate',{target:idea.work_id},true)
       :planningAction('select_idea',{batch:work.planning.batch,slot:idea.slot},true);
