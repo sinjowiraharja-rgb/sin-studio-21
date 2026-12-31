@@ -6,7 +6,18 @@ os.environ['SIN_BRIDGE']='0'
 import server as s
 import bridge
 class A1(unittest.TestCase):
-  @unittest.skipUnless(__import__('shutil').which('node'),'Node.js diperlukan untuk uji Agent Office')
+  def test_office_setup_links(self):
+   import setup_office
+   with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    (root/'site/js').mkdir(parents=True)
+    (root/'site/index.html').write_text('<div id="pdoing"></div>',encoding='utf8')
+    (root/'site/js/main.js').write_text("  $('ptask').textContent = asker === d ? d.text : `${asker.name}: ${asker.text}`;",encoding='utf8')
+    setup_office.add_links(root)
+    setup_office.add_links(root)
+    self.assertEqual((root/'site/index.html').read_text(encoding='utf8').count('id="sinlink"'),1)
+    self.assertEqual((root/'site/js/main.js').read_text(encoding='utf8').count(setup_office.JS),1)
+  @unittest.skipUnless(__import__('shutil').which('node') and (Path(__file__).parent/'agents_office_app/server/state.mjs').is_file(),'Node.js dan Agent Office diperlukan untuk uji transisi')
   def test_office_state_transitions(self):
    import subprocess,json
    root=Path(__file__).resolve().parent/'agents_office_app'/'server'
@@ -21,13 +32,38 @@ class A1(unittest.TestCase):
    from unittest.mock import patch
    script='Satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas.'
    with patch.object(s,'available',return_value=True), patch.object(s,'render') as render:
-    s.render_work(dict(stage='approved',current_version=2,script=script))
+    s.render_work(dict(stage='approved',current_version=2,code='IT-002',script=script))
    lines=render.call_args.args[0]['lines']
    self.assertEqual(len(lines),6)
    self.assertEqual(' '.join(lines),script)
   def setUp(self):
    Path(s.DB).unlink(missing_ok=True)
    s.initialize()
+  def test_idea_selection_and_work_isolation(self):
+   def action(op,**extra):
+    w=s.get_state()
+    return s.act(dict(op=op,request_id=__import__('uuid').uuid4().hex,work_id=w['id'],
+                      revision=w['revision'],version=w['current_version'],**extra))
+   original=s.get_state()
+   self.assertEqual(len(original['planning']['options']),5)
+   action('select_idea',batch=1,slot=1)
+   chosen=s.get_state()
+   self.assertEqual((chosen['code'],chosen['stage']),('IT-002','revision'))
+   self.assertIn('Belum diverifikasi',chosen['proof'])
+   action('select_idea',batch=1,slot=1)
+   self.assertEqual(len(s.get_state()['works']),2)
+   with self.assertRaises(s.Conflict):
+    s.act(dict(op='approve',request_id='stale-original',work_id=1,revision=1,version=1))
+   action('submit',script='Ini contoh naskah latihan dengan enam kata lengkap.',proof='Bukti uji lokal.')
+   action('approve')
+   self.assertEqual(s.get_state()['stage'],'approved')
+   action('render')
+   self.assertTrue(s.media_path(s.get_state()['current_version'],'IT-002').is_file())
+   self.assertFalse(s.media_path(s.get_state()['current_version'],'IT-001').is_file())
+   action('activate',target=1)
+   self.assertEqual(s.get_state()['stage'],original['stage'])
+   action('next_ideas')
+   self.assertEqual(s.get_state()['planning']['batch'],2)
   @classmethod
   def setUpClass(cls):s.initialize()
   def test_revision_and_stale_decision(self):
