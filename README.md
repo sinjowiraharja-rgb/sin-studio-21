@@ -39,6 +39,8 @@ Python diperlukan untuk studio dan Node.js untuk Agent Office. Render memerlukan
 
 Tinjau naskah karya aktif, minta revisi bila perlu, lalu setujui versi yang benar. Dashboard menyediakan render enam adegan, QC per adegan, persetujuan paket, jadwal rencana, dan pencatatan metrik. Paket tersimpan di `Data/Siap unggah`. Jadwal bersifat lokal dan tidak mengunggah konten otomatis. Data utama berada di `Data/studio.sqlite`.
 
+Sesudah mengunggah secara manual, catat URL dan waktu tayang pada bagian **Konten yang sudah tayang**. Setiap metrik harus memilih URL tayang tersebut. Waktu pengamatan harus berada setelah waktu tayang. Catatan lama yang dibuat sebelum fitur ini tetap tersimpan tanpa kaitan URL.
+
 ## Kantor 3D
 
 Agent Office menerima status ringkas dari studio melalui API lokal. Nara menunjukkan permintaan tindakan untuk naskah dan render, Bima untuk QC, dan Citra untuk jadwal paket yang belum dicatat. Saat render berjalan, Nara mendapat event aktivitas. Status dikirim ketika tindakan berubah dan diperbarui berkala. Isi naskah tidak dikirim ke kantor.
