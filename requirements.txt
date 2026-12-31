@@ -1,2 +1,6 @@
 Pillow==13.0.0
 imageio-ffmpeg==0.8.2
+edge-tts>=7.0.0
+mutagen>=1.47.0
+google-api-python-client>=2.150.0
+google-auth-oauthlib>=1.2.0
