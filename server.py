@@ -46,6 +46,13 @@ def initialize():
   c.execute('CREATE TABLE IF NOT EXISTS idea_batch_meta(batch INTEGER PRIMARY KEY,source TEXT NOT NULL)')
   c.execute('INSERT OR IGNORE INTO studio_settings VALUES(1,1)')
   c.execute('INSERT OR IGNORE INTO idea_batches VALUES(1,?)',(json.dumps(ideas.options(1),ensure_ascii=False),))
+  for batch in c.execute('SELECT id,options FROM idea_batches').fetchall():
+   if c.execute('SELECT 1 FROM idea_batch_meta WHERE batch=?',(batch['id'],)).fetchone():continue
+   options=json.loads(batch['options']);changed=False
+   for idea in options:
+    if idea.get('monetization')==ideas.OLD_MONETIZATION:
+     idea['monetization']=ideas.MONETIZATION.get(idea.get('category'),ideas.OLD_MONETIZATION);changed=True
+   if changed:c.execute('UPDATE idea_batches SET options=? WHERE id=?',(json.dumps(options,ensure_ascii=False),batch['id']))
   if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
    c.execute("INSERT INTO work VALUES(1,'IT-001','Ukuran CSV sama, kok ZIP-nya beda jauh?',1,1,'review')")
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,1,?,?)',(SCRIPT,PROOF))
@@ -92,6 +99,9 @@ def media_path(version=1,code='IT-001'):
 def require_verified_proof(proof):
  if proof.strip().casefold().startswith('belum diverifikasi'):
   raise ValueError('Ganti catatan Belum diverifikasi dengan hasil pemeriksaan dan sumber yang benar-benar Anda cek.')
+def require_specific_script(script):
+ if any(marker in script for marker in ('[Masukkan ', '[Jelaskan ', '[Tutup ', 'Tunjukkan contoh langkah demi langkah. Jelaskan hasil yang benar-benar diamati.')):
+  raise ValueError('Lengkapi contoh, hasil, dan batasan pada naskah. Hapus semua kalimat panduan.')
 def render_work(w):
  if w['stage']!='approved':raise Conflict('Render ditolak. Setujui versi naskah terlebih dahulu.')
  if not available():raise ValueError('FFmpeg atau Pillow belum tersedia.')
@@ -172,6 +182,7 @@ def act(d,generated=None):
    if w['stage']!='revision':raise Conflict('Karya tidak dalam revisi.')
    script=str(d.get('script','')).strip();proof=str(d.get('proof','')).strip()
    if len(script.split())<6 or not proof or len(script)>5000 or len(proof)>3000:raise ValueError('Lengkapi naskah (minimal enam kata) dan bukti.')
+   require_specific_script(script)
    require_verified_proof(proof)
    version=w['current_version']+1
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(?,?,?,?)',(wid,version,script,proof))
@@ -180,6 +191,8 @@ def act(d,generated=None):
   elif op=='approve':
    if w['stage']!='review':raise Conflict('Naskah tidak sedang menunggu tinjauan.')
    proof=c.execute('SELECT proof FROM script_versions WHERE work_id=? AND version=?',(wid,w['current_version'])).fetchone()['proof']
+   script=c.execute('SELECT script FROM script_versions WHERE work_id=? AND version=?',(wid,w['current_version'])).fetchone()['script']
+   require_specific_script(script)
    require_verified_proof(proof)
    c.execute("INSERT INTO decisions(work_id,version,decision) VALUES(?,?,'setuju')",(wid,w['current_version']))
    c.execute("UPDATE work SET stage='approved',revision=revision+1 WHERE id=?",(wid,))
@@ -281,7 +294,7 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/distribution.js':return self.reply((ROOT/'distribution.js').read_bytes(),kind='text/javascript; charset=utf-8')
   self.send_error(404)
  def do_POST(self):
-  if self.path!='/api/action' or self.headers.get('Host')!=HOST or self.headers.get('Origin')!='http://'+HOST or self.headers.get('X-Sin-Token')!=TOKEN or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  if self.path!='/api/action' or self.headers.get('Host')!=HOST or self.headers.get('Origin')!='http://'+HOST or self.headers.get('X-Sin-Token')!=TOKEN or self.headers.get('Content-Type')!='application/json':return self.reply({'error':'Sesi server berubah. Muat ulang halaman sebelum melanjutkan.'},403)
   try:
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=100000:raise ValueError('Ukuran permintaan tidak valid.')
