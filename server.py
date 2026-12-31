@@ -31,6 +31,7 @@ def initialize():
   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,kind TEXT NOT NULL,version INTEGER NOT NULL,detail TEXT NOT NULL,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);""")
   c.execute("CREATE TABLE IF NOT EXISTS scene_checks(work_id INTEGER NOT NULL,version INTEGER NOT NULL,scene_key TEXT NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(work_id,version,scene_key))")
   c.execute("CREATE TABLE IF NOT EXISTS schedules(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,version INTEGER NOT NULL,channel TEXT NOT NULL,planned TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'rencana',UNIQUE(work_id,version,channel,planned))")
+  c.execute("CREATE TABLE IF NOT EXISTS metrics(id INTEGER PRIMARY KEY,work_id INTEGER NOT NULL,channel TEXT NOT NULL,metric TEXT NOT NULL,value REAL,unit TEXT NOT NULL,observed_at TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'manual')")
   if not c.execute('SELECT 1 FROM work WHERE id=1').fetchone():
    c.execute("INSERT INTO work VALUES(1,'IT-001','Ukuran CSV sama, kok ZIP-nya beda jauh?',1,1,'review')")
    c.execute('INSERT INTO script_versions(work_id,version,script,proof) VALUES(1,1,?,?)',(SCRIPT,PROOF))
@@ -44,6 +45,7 @@ def get_state():
   scene_lines=['Pembuka: dua tabel ini sama besar.','Data latihan: sepuluh ribu baris berulang.','A acak dan B terurut.','Pengaturan kompresi sama.','Hasil ukuran ZIP dibandingkan.','Kesimpulan dibatasi pada data uji.']
   w['scenes']=[dict(scene_key=f'S{i+1}',text=t,**(dict(c.execute('SELECT status,note FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone()) if c.execute('SELECT 1 FROM scene_checks WHERE work_id=1 AND version=? AND scene_key=?',(w['current_version'],f'S{i+1}')).fetchone() else {'status':'pending','note':''})) for i,t in enumerate(scene_lines)]
   w['schedules']=[dict(x) for x in c.execute('SELECT channel,planned,state FROM schedules WHERE work_id=1 ORDER BY planned')]
+  w['metrics']=[dict(x) for x in c.execute('SELECT channel,metric,value,unit,observed_at,source FROM metrics WHERE work_id=1 ORDER BY observed_at DESC')]
   return w
 def media_path(version=1):
  return DATA/'media'/f'IT-001-v{version}.mp4'
@@ -125,6 +127,16 @@ def act(d):
    if dt.datetime.fromisoformat(planned)<=dt.datetime.now():raise ValueError('Pilih waktu yang akan datang.')
    c.execute('INSERT INTO schedules(work_id,version,channel,planned) VALUES(1,?,?,?)',(w['current_version'],channel,planned))
    c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'schedule',?,?)",(w['current_version'],channel+' '+planned))
+  elif op=='metric':
+   channel=str(d.get('channel','')).strip();metric=str(d.get('metric','')).strip();unit=str(d.get('unit','')).strip();observed=str(d.get('observed_at','')).strip()
+   if channel not in ('YouTube Shorts','TikTok','Instagram Reels','Facebook Reels'):raise ValueError('Kanal tidak valid.')
+   if metric not in ('tayangan','tayangan_terlibat','persen_ditonton','subscriber_baru','pendapatan'):raise ValueError('Metrik tidak valid.')
+   if unit not in ('count','percent','IDR'):raise ValueError('Satuan tidak valid.')
+   if not observed or d.get('value','')=='':raise ValueError('Waktu dan nilai wajib diisi.')
+   value=float(d['value']);
+   if value<0:raise ValueError('Nilai tidak boleh negatif.')
+   c.execute('INSERT INTO metrics(work_id,channel,metric,value,unit,observed_at) VALUES(1,?,?,?,?,?)',(channel,metric,value,unit,observed))
+   c.execute("INSERT INTO events(work_id,kind,version,detail) VALUES(1,'metric',?,'Metrik '+?)",(w['current_version'],metric))
   else:raise ValueError('Tindakan tidak dikenal.')
   result={'ok':True}
   c.execute('INSERT INTO requests VALUES(?,?,?)',(d['request_id'],body,json.dumps(result)))
