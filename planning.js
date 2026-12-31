@@ -27,7 +27,7 @@ aiHelp.textContent='Salin prompt ke akun AI pilihan Anda, lalu tempel hasil JSON
 const focusInput=document.createElement('input');focusInput.value='IT untuk audiens Indonesia';focusInput.maxLength=300;
 const focusLabel=document.createElement('label');focusLabel.textContent='Fokus riset ';focusLabel.append(focusInput);
 const promptBox=document.createElement('textarea');promptBox.readOnly=true;promptBox.setAttribute('aria-label','Prompt riset');
-function updatePrompt(){promptBox.value=(work?.ai.prompt||'')+'\nFokus tambahan: '+focusInput.value}
+function updatePrompt(){promptBox.value=(work?.ai.prompt||'')+(focusInput.value==='IT untuk audiens Indonesia'?'':'\nFokus tambahan: '+focusInput.value)}
 focusInput.oninput=updatePrompt;
 const copyPrompt=document.createElement('button');copyPrompt.textContent='Salin prompt';
 copyPrompt.onclick=async()=>{updatePrompt();try{await navigator.clipboard.writeText(promptBox.value);planningMessage.textContent='Prompt disalin.'}
